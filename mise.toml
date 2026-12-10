@@ -14,6 +14,10 @@ run = "cargo test --workspace"
 description = "Build the macOS app into build/Bookshelf.app"
 run = "scripts/build-macos.sh"
 
+[tasks.install]
+description = "Build the macOS app and install it into ~/Applications"
+run = "scripts/install-macos.sh"
+
 [tasks.cli]
 description = "Build the bm command-line tool into build/cargo/release/bm"
 run = "cargo build --release -p book-manager-cli"

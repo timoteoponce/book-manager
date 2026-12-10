@@ -34,6 +34,7 @@ crates/uniffi-bindgen      the bindgen binary, so the generator version matches 
 crates/cli                 `bm` tool: sync/books/tags/refresh + compare/extract parity checks
 apps/macos                 SwiftPM package for Bookshelf.app
 scripts/build-macos.sh     Rust staticlib -> bindings -> swift build -> .app bundle
+scripts/install-macos.sh   builds, then installs into ~/Applications (mise run install)
 scripts/clean.sh           removes build/, generated bindings, stray build outputs
 .github/workflows/macos.yml  workflow_dispatch build, uploads the zipped app
 legacy/                    Go web app (main.go, web/index.html), unchanged behaviour

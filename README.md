@@ -70,6 +70,7 @@ native-architecture build.
 
 ```sh
 mise run app        # build/Bookshelf.app (ad-hoc signed)
+mise run install    # build, then install into ~/Applications (INSTALL_DIR to override)
 mise run test       # Rust tests
 mise run cli        # build/cargo/release/bm
 mise run clean      # remove every build product (build/, generated bindings)
