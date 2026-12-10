@@ -752,3 +752,124 @@ func TestTrashRejectsUnsafeRunID(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTagsNormalisesAndDeduplicates(t *testing.T) {
+	got := joinTags(parseTags(" Programming ,  design  patterns,, programming,PARENTING , "))
+	if want := "Programming, design patterns, PARENTING"; got != want {
+		t.Fatalf("parseTags = %q, want %q", got, want)
+	}
+}
+
+func insertTaggedBook(t *testing.T, app *App, path, tags string) int64 {
+	t.Helper()
+	result, err := app.db.Exec(`INSERT INTO books (path, folder, filename, title, author, format, size, modified_at, last_synced_at, fingerprint, available, tags) VALUES (?, '.', ?, ?, '', 'pdf', 1, '', '', ?, 1, ?)`, path, path, path, path, tags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func bookTags(t *testing.T, app *App, id int64) string {
+	t.Helper()
+	var tags string
+	if err := app.db.QueryRow(`SELECT tags FROM books WHERE id = ?`, id).Scan(&tags); err != nil {
+		t.Fatal(err)
+	}
+	return tags
+}
+
+func TestTagFilterAndTagCounts(t *testing.T) {
+	app := newTestApp(t, "tag-filter")
+	insertTaggedBook(t, app, "a.pdf", "Programming, Design")
+	insertTaggedBook(t, app, "b.pdf", "programming, Game Design")
+	insertTaggedBook(t, app, "c.pdf", "")
+
+	titles := func(query string) []string {
+		response := httptest.NewRecorder()
+		app.books(response, httptest.NewRequest("GET", "/api/books?"+query, nil))
+		var body struct {
+			Books []Book `json:"books"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		names := []string{}
+		for _, book := range body.Books {
+			names = append(names, book.Title)
+		}
+		return names
+	}
+	if got := fmt.Sprint(titles("tag=design")); got != "[a.pdf]" {
+		t.Fatalf("tag=design matched %s; must not match partial tag Game Design", got)
+	}
+	if got := fmt.Sprint(titles("tag=PROGRAMMING")); got != "[a.pdf b.pdf]" {
+		t.Fatalf("tag=PROGRAMMING matched %s", got)
+	}
+	if got := fmt.Sprint(titles("tag=__none__")); got != "[c.pdf]" {
+		t.Fatalf("untagged filter matched %s", got)
+	}
+
+	response := httptest.NewRecorder()
+	app.tags(response, httptest.NewRequest("GET", "/api/tags", nil))
+	var body struct {
+		Tags []tagCount `json:"tags"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(body.Tags); got != "[{Design 1} {Game Design 1} {Programming 2}]" {
+		t.Fatalf("tag counts = %s", got)
+	}
+}
+
+func TestBulkTagBooksAddsAndRemoves(t *testing.T) {
+	app := newTestApp(t, "bulk-tags")
+	first := insertTaggedBook(t, app, "a.pdf", "Programming, To Read")
+	second := insertTaggedBook(t, app, "b.pdf", "")
+	untouched := insertTaggedBook(t, app, "c.pdf", "to read")
+
+	payload := fmt.Sprintf(`{"ids":[%d,%d,%d],"add":["Technical"," programming "],"remove":["TO READ"]}`, first, second, first)
+	response := httptest.NewRecorder()
+	app.bulkTagBooks(response, httptest.NewRequest("POST", "/api/books/tags", bytes.NewBufferString(payload)))
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte(`"updated":2`)) {
+		t.Fatalf("bulk tag status = %d body = %s", response.Code, response.Body.String())
+	}
+	if got := bookTags(t, app, first); got != "Programming, Technical" {
+		t.Fatalf("first book tags = %q", got)
+	}
+	if got := bookTags(t, app, second); got != "Technical, programming" {
+		t.Fatalf("second book tags = %q", got)
+	}
+	if got := bookTags(t, app, untouched); got != "to read" {
+		t.Fatalf("unselected book tags changed to %q", got)
+	}
+}
+
+func TestBulkTagBooksRejectsBadRequests(t *testing.T) {
+	app := newTestApp(t, "bulk-tags-bad")
+	id := insertTaggedBook(t, app, "a.pdf", "Keep")
+	cases := []struct {
+		method, body string
+		code         int
+	}{
+		{"GET", ``, http.StatusMethodNotAllowed},
+		{"POST", `not json`, http.StatusBadRequest},
+		{"POST", `{"ids":[],"add":["x"]}`, http.StatusBadRequest},
+		{"POST", fmt.Sprintf(`{"ids":[%d],"add":[" , "]}`, id), http.StatusBadRequest},
+		{"POST", fmt.Sprintf(`{"ids":[%d, 9999],"add":["x"]}`, id), http.StatusConflict},
+	}
+	for _, c := range cases {
+		response := httptest.NewRecorder()
+		app.bulkTagBooks(response, httptest.NewRequest(c.method, "/api/books/tags", bytes.NewBufferString(c.body)))
+		if response.Code != c.code {
+			t.Fatalf("%s %q: status = %d, want %d", c.method, c.body, response.Code, c.code)
+		}
+	}
+	if got := bookTags(t, app, id); got != "Keep" {
+		t.Fatalf("failed request changed tags to %q", got)
+	}
+}

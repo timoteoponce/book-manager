@@ -277,6 +277,8 @@ func main() {
 	mux.HandleFunc("/api/cleanup/forget/", app.forgetCleanupRecord)
 	mux.HandleFunc("/api/cleanup/delete", app.deleteCleanupCandidates)
 	mux.HandleFunc("/api/books/delete", app.deleteBooks)
+	mux.HandleFunc("/api/books/tags", app.bulkTagBooks)
+	mux.HandleFunc("/api/tags", app.tags)
 	mux.HandleFunc("/api/metadata/refresh", app.refreshMetadata)
 	mux.HandleFunc("/api/metadata/fetch-online", app.fetchOnlineMetadata)
 	mux.HandleFunc("/api/metadata/search", app.searchBookMetadata)
@@ -969,6 +971,7 @@ func (a *App) books(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
 	status := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status")))
+	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
 	query := `SELECT b.id, b.path, b.folder, b.filename, b.title, b.author, b.format, b.size, b.modified_at, b.status, b.tags, b.notes, b.last_synced_at, b.available, COALESCE(m.series, ''), COALESCE(m.series_index, '') FROM books b LEFT JOIN book_metadata m ON m.book_id = b.id`
 	args := []any{}
 	conditions := []string{}
@@ -1008,6 +1011,9 @@ func (a *App) books(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		book.Available = available == 1
+		if tag != "" && !matchesTagFilter(book.Tags, tag) {
+			continue
+		}
 		result = append(result, book)
 	}
 	writeJSON(w, map[string]any{"books": result, "count": len(result)})
@@ -1094,7 +1100,7 @@ func (a *App) updateBook(w http.ResponseWriter, r *http.Request, id int64) {
 		http.Error(w, "invalid reading status", http.StatusBadRequest)
 		return
 	}
-	if _, err := a.db.ExecContext(r.Context(), `UPDATE books SET status = ?, tags = ?, notes = ? WHERE id = ?`, input.Status, strings.TrimSpace(input.Tags), strings.TrimSpace(input.Notes), id); err != nil {
+	if _, err := a.db.ExecContext(r.Context(), `UPDATE books SET status = ?, tags = ?, notes = ? WHERE id = ?`, input.Status, joinTags(parseTags(input.Tags)), strings.TrimSpace(input.Notes), id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -1103,6 +1109,175 @@ func (a *App) updateBook(w http.ResponseWriter, r *http.Request, id int64) {
 		return
 	}
 	writeJSON(w, map[string]string{"status": "saved"})
+}
+
+// untaggedFilter is the tag filter value that selects books without any tag.
+const untaggedFilter = "__none__"
+
+// parseTags splits a comma-separated tag string, trims and collapses whitespace,
+// and drops empty and case-insensitive duplicate entries, keeping the first spelling.
+func parseTags(value string) []string {
+	tags := []string{}
+	seen := map[string]bool{}
+	for _, part := range strings.Split(value, ",") {
+		tag := strings.Join(strings.Fields(part), " ")
+		key := strings.ToLower(tag)
+		if tag == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		tags = append(tags, tag)
+	}
+	return tags
+}
+
+func joinTags(tags []string) string {
+	return strings.Join(tags, ", ")
+}
+
+func matchesTagFilter(stored, filter string) bool {
+	tags := parseTags(stored)
+	if filter == untaggedFilter {
+		return len(tags) == 0
+	}
+	for _, tag := range tags {
+		if strings.EqualFold(tag, filter) {
+			return true
+		}
+	}
+	return false
+}
+
+type tagCount struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// tags lists every tag in the catalogue with the number of books carrying it.
+// Tags differing only in case are merged under the most common spelling.
+func (a *App) tags(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	rows, err := a.db.QueryContext(r.Context(), `SELECT tags FROM books WHERE tags != '' ORDER BY id`)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+	counts := map[string]int{}
+	spellings := map[string]map[string]int{}
+	order := []string{}
+	for rows.Next() {
+		var stored string
+		if err := rows.Scan(&stored); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		for _, tag := range parseTags(stored) {
+			key := strings.ToLower(tag)
+			if _, ok := counts[key]; !ok {
+				order = append(order, key)
+				spellings[key] = map[string]int{}
+			}
+			counts[key]++
+			spellings[key][tag]++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	result := make([]tagCount, 0, len(order))
+	for _, key := range order {
+		best, bestCount := "", 0
+		for spelling, n := range spellings[key] {
+			if n > bestCount || (n == bestCount && spelling < best) {
+				best, bestCount = spelling, n
+			}
+		}
+		result = append(result, tagCount{Name: best, Count: counts[key]})
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return strings.ToLower(result[i].Name) < strings.ToLower(result[j].Name)
+	})
+	writeJSON(w, map[string]any{"tags": result})
+}
+
+// bulkTagBooks adds and removes tags on several books at once. It only changes
+// the catalogue; book files are not rewritten.
+func (a *App) bulkTagBooks(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var request struct {
+		IDs    []int64  `json:"ids"`
+		Add    []string `json:"add"`
+		Remove []string `json:"remove"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&request); err != nil {
+		http.Error(w, "invalid tag request JSON", http.StatusBadRequest)
+		return
+	}
+	add := parseTags(strings.Join(request.Add, ","))
+	remove := map[string]bool{}
+	for _, tag := range parseTags(strings.Join(request.Remove, ",")) {
+		remove[strings.ToLower(tag)] = true
+	}
+	if len(request.IDs) == 0 {
+		http.Error(w, "select at least one book", http.StatusBadRequest)
+		return
+	}
+	if len(add) == 0 && len(remove) == 0 {
+		http.Error(w, "choose tags to add or remove", http.StatusBadRequest)
+		return
+	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer tx.Rollback()
+	updated := 0
+	seen := map[int64]bool{}
+	for _, id := range request.IDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		var stored string
+		if err := tx.QueryRowContext(r.Context(), `SELECT tags FROM books WHERE id = ?`, id).Scan(&stored); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, "book selection is stale; refresh the catalogue", http.StatusConflict)
+				return
+			}
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		next := []string{}
+		for _, tag := range parseTags(stored) {
+			if !remove[strings.ToLower(tag)] {
+				next = append(next, tag)
+			}
+		}
+		next = parseTags(joinTags(append(next, add...)))
+		value := joinTags(next)
+		if value == stored {
+			continue
+		}
+		if _, err := tx.ExecContext(r.Context(), `UPDATE books SET tags = ? WHERE id = ?`, value, id); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		updated++
+	}
+	if err := tx.Commit(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]int{"updated": updated})
 }
 
 func (a *App) export(w http.ResponseWriter, r *http.Request) {

@@ -24,7 +24,7 @@ Design rules that the project must not violate:
 
 ```
 main.go              all backend: HTTP routes, sync, metadata, cleanup, trash
-main_test.go         tests (17 test functions)
+main_test.go         tests
 web/index.html       the entire frontend: CSS + JS inline, embedded via //go:embed
 mise.toml            pins Go 1.24
 ```
@@ -231,7 +231,9 @@ the end.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/books` | List/filter by `q`, `format`, `status`; searches title, author, folder, filename, tags, series |
+| GET | `/api/books` | List/filter by `q`, `format`, `status`, `tag` (exact, case-insensitive; `__none__` = untagged); searches title, author, folder, filename, tags, series |
+| GET | `/api/tags` | Every tag with its book count; case variants merged under the most common spelling |
+| POST | `/api/books/tags` | Bulk add/remove tags (JSON `{ids, add, remove}`); catalogue only, files untouched |
 | GET | `/api/book/{id}` | Full record including series and extended metadata |
 | PATCH | `/api/book/{id}` | Save status, tags, notes; then consolidates into the file |
 | POST | `/api/books/delete` | Move books to trash (JSON `{ids:[...]}`) |
@@ -261,6 +263,12 @@ the end.
 Mutating endpoints are POST-only and return 405 otherwise.
 
 ## Behaviour worth knowing before changing it
+
+- **Tags live in the catalogue only.** `books.tags` is a `", "`-joined string,
+  normalised by `parseTags` (trimmed, whitespace collapsed, case-insensitive
+  dedupe). Bulk tagging deliberately does not call `consolidateMetadata`, so tagging
+  hundreds of books never rewrites files. Sync never touches `tags`, and rename
+  detection preserves them.
 
 - **Offline by default.** Only `fetch-online` and `metadata/search` touch the
   network, both user-initiated. No telemetry, no CDN, no font downloads.
