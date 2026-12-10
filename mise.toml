@@ -14,6 +14,15 @@ run = "cargo test --workspace"
 description = "Build the macOS app into build/Bookshelf.app"
 run = "scripts/build-macos.sh"
 
+[tasks.cli]
+description = "Build the bm command-line tool into build/cargo/release/bm"
+run = "cargo build --release -p book-manager-cli"
+
+[tasks.legacy-test]
+description = "Run the legacy Go web app's tests"
+dir = "{{config_root}}/legacy"
+run = "go test ./..."
+
 [tasks.clean]
 description = "Remove every build product"
 run = "scripts/clean.sh"

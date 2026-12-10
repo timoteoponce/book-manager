@@ -1,0 +1,58 @@
+# Build the macOS app on demand: Actions > "macOS app" > Run workflow.
+# The zipped Bookshelf.app is attached to the run as an artifact.
+name: macOS app
+
+on:
+  workflow_dispatch:
+    inputs:
+      universal:
+        description: "Universal binary (Apple silicon + Intel)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TARGET_DIR: ${{ github.workspace }}/build/cargo
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> build/cargo"
+
+      - name: Test core
+        run: cargo test --workspace --locked
+
+      - name: Build app
+        env:
+          UNIVERSAL: ${{ inputs.universal && '1' || '' }}
+        run: scripts/build-macos.sh
+
+      - name: Package
+        run: |
+          lipo -info build/Bookshelf.app/Contents/MacOS/Bookshelf
+          ditto -c -k --keepParent build/Bookshelf.app build/Bookshelf-macos.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bookshelf-macos-${{ github.sha }}
+          path: build/Bookshelf-macos.zip
+          if-no-files-found: error

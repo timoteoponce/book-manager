@@ -1,150 +1,120 @@
 # Book Manager
 
-A lightweight, local-first catalogue for an existing bookshelf. Book Manager indexes files in place, stores searchable metadata in SQLite, and opens books with the operating system's configured reader. It is designed to remain useful from Finder, Explorer, or a Linux file manager without creating a Calibre-style opaque library.
+A local-first catalogue for the bookshelf you already have. Book Manager indexes
+files where they are, keeps searchable metadata in SQLite, and opens books with your
+system reader. Your folders stay usable from Finder or any file manager; there is no
+opaque Calibre-style library.
 
-The application is a single Go binary with an embedded web interface. It does not require Electron, Tauri, a database server, or an application runtime.
+**Bookshelf** is the native macOS app. Its core is a Rust library shared by every
+front end, so other platforms can add their own native UI on the same core.
 
 ## Contributing
 
-Read [`AGENTS.md`](AGENTS.md) first. It documents the architecture, the build
-commands that actually work on this machine, and the constraints that must not be
-broken (offline by default, filesystem is the source of truth, never delete without
-confirmation).
+Read [`AGENTS.md`](AGENTS.md) first. It documents the architecture, the commands
+that work, and the rules that must not be broken: offline by default, the filesystem
+is the source of truth, and nothing is deleted without confirmation.
 
-## Current Status
-
-Usable personal-library prototype. The core catalogue, metadata review, cleanup, and organization workflows are implemented, but packaging and cross-platform smoke testing still need to be completed before calling it a stable release.
-
-Implemented:
-
-- Recursive local indexing of PDF, EPUB, CBZ, CBR, MOBI, AZW, AZW3, FB2, and TXT files.
-- Rebuildable SQLite catalogue with relative filesystem paths.
-- SHA-256 file fingerprints for rename detection and exact duplicate detection.
-- Non-destructive sync that preserves unavailable records and user metadata.
-- Search by title, author, folder, filename, tags, format, and reading status.
-- EPUB and PDF covers plus locally extracted EPUB/PDF metadata.
-- Series and series index from EPUB metadata (Calibre and EPUB 3 collections) with filename/folder fallback.
-- Rejection of placeholder titles such as `0 (2)` in favour of the filename-derived title.
-- PDF metadata read from the document Info dictionary, ignoring outline/bookmark titles and handling encrypted files.
-- Editable tags, notes, and reading status.
-- Metadata consolidation into supported EPUB and PDF files using atomic replacement.
-- Single-book and bulk deletion through recoverable `.book-manager/trash/` moves.
-- A Trash view that lists deletion runs with file counts and sizes, and can restore a run or delete it permanently. Nothing is ever removed automatically.
-- Icon-based card actions with tooltips, including open, show in folder, details, and delete.
-- Show-in-folder support for macOS (Finder), Windows (Explorer), and Linux (parent folder).
-- Select-all selection control for bulk actions.
-- JSON catalogue export.
-- Optional Open Library metadata lookup with per-book candidate selection.
-- Human-readable organization preview and collision-safe moves:
-
-  ```text
-  Author/Title/Title.ext
-  ```
-
-- Organization undo support.
-- Cleanup candidates for exact duplicates, possible duplicates, same ISBN, and unavailable records.
-- Recoverable cleanup moves under `.book-manager/trash/`.
-- Portable executable mode with executable-relative storage.
-- Automatic browser launch, background initial sync, progress state, and idle shutdown after the browser closes.
-
-## Safety Model
-
-- Normal sync never moves, renames, or deletes book files.
-- The `.book-manager` data directory is never indexed, so trashed books cannot reappear in the catalogue.
-- Online metadata fetching is opt-in and never changes metadata automatically.
-- Metadata changes from online sources require selecting a candidate first.
-- Organization requires a preview and refuses collisions.
-- Cleanup does not permanently delete book files; selected files move to recoverable trash.
-- The SQLite catalogue can be rebuilt by scanning the bookshelf again.
-- The application binds to localhost only.
-- Embedded metadata writes that cannot be completed safely are reported instead of replacing the original file.
-
-## Run From Source
-
-Go is pinned through mise in `mise.toml`.
-
-```sh
-mise install
-mise exec go@1.24 -- go run .
-```
-
-For a development run, the default bookshelf is `~/bookshelf` and the catalogue is stored in the platform configuration directory.
-
-Useful options:
-
-```sh
-mise exec go@1.24 -- go run . \
-  -bookshelf /path/to/books \
-  -db /path/to/catalog.sqlite \
-  -addr 127.0.0.1:8765 \
-  -no-browser
-```
-
-The server normally chooses an available localhost port. `-no-browser` is useful for testing or when opening the URL manually.
-
-## Portable Binary
-
-When a built binary is double-clicked, its directory becomes the bookshelf:
+## Layout
 
 ```text
-BookManager/
-  book-manager
-  book.epub
-  another-book.pdf
-  .book-manager/
-    catalog.sqlite
+crates/core        book-manager-core: sync, catalogue, metadata, tags, trash, cleanup, organize
+crates/ffi         UniFFI bindings over the core (Swift today; Kotlin/Python/C# possible)
+crates/cli         bm: a command-line tool and parity checks against the catalogue
+crates/uniffi-bindgen  the bindings generator, pinned in the workspace
+apps/macos         Bookshelf, the SwiftUI macOS app (SwiftPM)
+scripts/           build-macos.sh, clean.sh
+legacy/            the original Go web app, kept until the native apps fully replace it
 ```
 
-The binary selects an available localhost port and opens the default browser. The browser opens before a large initial sync finishes and displays progress while the catalogue is built. The binary keeps running until you stop it (Ctrl+C or by closing its terminal).
+## Features
 
-Build the current Linux binary:
+- Indexes PDF, EPUB, CBZ, CBR, MOBI, AZW, AZW3, FB2 and TXT files recursively, in place.
+- SHA-256 fingerprints detect renames (metadata follows the file) and exact duplicates.
+- Reads EPUB (OPF) and PDF (Info dictionary) metadata, including series from Calibre,
+  EPUB 3 collections, or filename and folder patterns.
+- Covers: EPUB cover images; PDF first pages rendered with PDFKit, then cached.
+- Reading status, notes, and tags. Tags are filterable in the sidebar, editable in bulk,
+  and live only in the catalogue, so tagging never rewrites a book.
+- Writes title, author and other metadata back into EPUB and PDF files, atomically,
+  only when you refresh metadata or apply an online match.
+- Delete to a recoverable trash under `.book-manager/trash/`; restore or purge from
+  the Trash sheet. Nothing is ever removed automatically.
+- Cleanup candidates: identical files, same ISBN, same title and author, missing files.
+- Optional organization into `Author/Title/Title.ext`, with a preview, collision
+  checks and undo.
+- Optional Open Library lookups with a review step before anything is applied.
+- JSON export of the catalogue.
+
+## Safety model
+
+- Sync never moves, renames or deletes book files. New or changed files may have their
+  title and author written in, exactly as the legacy app did.
+- `.book-manager/` (catalogue, covers, trash) is never indexed.
+- Deleting moves files to the trash. Restoring checks every target first and either
+  restores the whole run or nothing.
+- Organization needs a preview, refuses collisions, and can be undone.
+- Online lookups run only when you ask, and matches are applied only after review.
+- Every file rewrite goes through a temporary file and an atomic rename. PDFs are
+  updated incrementally, so the original bytes stay intact, and PDFs with damaged
+  cross-reference tables are never rewritten.
+- One process at a time per library: a lock in `.book-manager/lock` refuses a second.
+- The catalogue lives in `<bookshelf>/.book-manager/catalog.sqlite` and holds only
+  what the files cannot: status, tags, notes, applied online metadata. Everything
+  else is rebuilt by syncing.
+
+## Build
+
+Toolchains are pinned in `mise.toml` and `rust-toolchain.toml` (Rust 1.100). Building
+the app needs the Xcode Command Line Tools; a full Xcode is not required for a
+native-architecture build.
 
 ```sh
-CGO_ENABLED=0 mise exec go@1.24 -- go build -o book-manager ./...
+mise run app        # build/Bookshelf.app (ad-hoc signed)
+mise run test       # Rust tests
+mise run cli        # build/cargo/release/bm
+mise run clean      # remove every build product (build/, generated bindings)
 ```
 
-Cross-platform release builds need platform-specific smoke testing. Example targets:
+Without mise: `scripts/build-macos.sh` (`DEBUG=1` for a debug build, `UNIVERSAL=1`
+for arm64 + x86_64) and `cargo test --workspace`.
+
+Every build product goes under `build/`, and the generated bindings go into git-ignored
+folders under `apps/macos/Sources`. `scripts/clean.sh` removes both.
+
+### On GitHub
+
+Actions › **macOS app** › *Run workflow* tests the core, builds a universal app, and
+attaches `Bookshelf-macos.zip` to the run. The app is ad-hoc signed, not notarized:
+on first launch use right-click › Open, or run
+`xattr -dr com.apple.quarantine Bookshelf.app`.
+
+## Command line
 
 ```sh
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 mise exec go@1.24 -- go build -o book-manager.exe ./...
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 mise exec go@1.24 -- go build -o book-manager-macos ./...
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 mise exec go@1.24 -- go build -o book-manager-linux ./...
+bm sync ~/book-library            # scan (same effect as the app's Sync)
+bm books ~/book-library "query"   # JSON list
+bm tags ~/book-library
+bm refresh ~/book-library         # re-read and rewrite metadata of every book
+bm compare ~/book-library catalog.sqlite --hash 50   # read-only parity check
 ```
 
-## Online Metadata
+## Legacy web app
 
-Normal operation is offline. **Fetch online metadata** is a separate explicit action that queries Open Library using an ISBN when available, or title and author otherwise.
-
-Results are stored as candidates. The user reviews candidates per book and chooses which one to apply. Existing local metadata is not overwritten during the fetch step.
-
-## Development
-
-Format, test, and build:
-
-```sh
-mise exec go@1.24 -- gofmt -l main.go main_test.go
-mise exec go@1.24 -- go test ./...
-CGO_ENABLED=0 mise exec go@1.24 -- go build -o book-manager ./...
-```
-
-Always pass the tool version to `mise exec` (`mise exec go@1.24 -- ...`); a bare
-`mise exec` fails on this machine because the global mise config pins an
-unavailable Java version. See [`AGENTS.md`](AGENTS.md) for the full toolchain notes.
-
-The test suite covers sync preservation, rename detection, cache reuse, EPUB and PDF
-covers, series, PDF metadata parsing, organization moves and undo, cleanup, app-data
-directory exclusion, and trash restore and purge.
+`legacy/` is the previous single Go binary with an embedded web UI. It reads and
+writes the same catalogue file, so either can open the same bookshelf, but not at the
+same time: the legacy app does not take the library lock. Its tests run with
+`mise run legacy-test`.
 
 ## Roadmap
 
-- Cross-platform packaging and smoke tests on Windows and macOS.
-- CBZ/CBR/MOBI metadata extraction and cover art.
-- Series name normalisation so the same series from different sources groups together.
-- Series browsing: group a whole series and read it in volume order.
+- Windows and Linux front ends on the same core.
+- CBZ/CBR/MOBI metadata and covers.
+- Series grouping and name normalisation across sources.
 - Full-text search (FTS) for larger libraries.
-- Optional additional metadata providers.
-- More UI tests and accessibility polish.
+- Notarized releases.
 
 ## Privacy
 
-The application is local by default. No network requests occur during normal scanning, previewing, searching, or organization. Network access occurs only when the user explicitly starts online metadata fetching.
+Local by default. No network requests are made while scanning, browsing, searching,
+or organizing. The only network access is the Open Library lookup, and only when you
+start it.

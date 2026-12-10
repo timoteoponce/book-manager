@@ -2,291 +2,275 @@
 
 Guidance for AI agents and new contributors working on Book Manager.
 
-Read this before changing code. Several of the constraints below are non-obvious and
-breaking them causes silent data corruption or build failures.
+Read this before changing code. Several constraints below are non-obvious, and
+breaking them causes silent data corruption.
 
 ## What this project is
 
-A single self-contained Go binary that catalogues an existing bookshelf in place.
-There is no installer, no daemon, and no Electron/Tauri shell. The UI is one
-embedded HTML file served from `http://127.0.0.1:<random-port>` and opened in the
-user's default browser.
+A catalogue for an existing bookshelf, indexed in place. An OS-independent Rust core
+(`crates/core`) does all the work; native apps sit on top through UniFFI bindings.
+The first app is **Bookshelf**, a SwiftUI macOS app in `apps/macos`. The original Go
+web app is kept in `legacy/` until the native apps fully replace it.
 
-Design rules that the project must not violate:
+Design rules the project must not violate:
 
-- **The filesystem is the source of truth.** SQLite is a rebuildable index.
+- **The filesystem is the source of truth.** SQLite is an index plus the few things
+  files cannot hold (status, tags, notes, applied online metadata).
 - **Never move, rename, or delete a book without explicit user confirmation.**
 - **Never silently overwrite user metadata.** Online metadata is review-first.
-- **Never make network calls implicitly.** Only the two explicit fetch actions.
-- **Stay dependency-light.** Two direct dependencies, both pure Go.
+- **Never make network calls implicitly.** Only the two explicit Open Library actions.
+- **Everything lives in this repository**, and every build product goes under `build/`.
 
 ## Layout
 
 ```
-main.go              all backend: HTTP routes, sync, metadata, cleanup, trash
-main_test.go         tests
-web/index.html       the entire frontend: CSS + JS inline, embedded via //go:embed
-mise.toml            pins Go 1.24
+Cargo.toml                 workspace (edition 2024)
+rust-toolchain.toml        Rust 1.100 + macOS targets
+mise.toml                  tool pins; CARGO_TARGET_DIR=build/cargo; tasks
+crates/core                book-manager-core: the whole application logic
+crates/core/tests          integration tests (sync_and_catalog, metadata_files, destructive)
+crates/ffi                 UniFFI layer: type conversion only, no logic
+crates/uniffi-bindgen      the bindgen binary, so the generator version matches the runtime
+crates/cli                 `bm` tool: sync/books/tags/refresh + compare/extract parity checks
+apps/macos                 SwiftPM package for Bookshelf.app
+scripts/build-macos.sh     Rust staticlib -> bindings -> swift build -> .app bundle
+scripts/clean.sh           removes build/, generated bindings, stray build outputs
+.github/workflows/macos.yml  workflow_dispatch build, uploads the zipped app
+legacy/                    Go web app (main.go, web/index.html), unchanged behaviour
 ```
-
-There is **no frontend build step**. Editing `web/index.html` and rebuilding the
-binary is the entire frontend workflow. Do not introduce a bundler, npm, or a
-framework without asking first.
 
 ## Build and test
 
-Go is pinned via mise. Always scope commands to the pinned toolchain:
-
 ```sh
-mise exec go@1.24 -- go test ./...
-CGO_ENABLED=0 mise exec go@1.24 -- go build -o book-manager ./...
-mise exec go@1.24 -- gofmt -l main.go main_test.go
+cargo test --workspace                 # or: mise run test
+scripts/build-macos.sh                 # or: mise run app  -> build/Bookshelf.app
+DEBUG=1 scripts/build-macos.sh         # debug Rust + Swift
+UNIVERSAL=1 scripts/build-macos.sh     # arm64 + x86_64 (needs a full Xcode for Swift)
+scripts/clean.sh                       # or: mise run clean
+cargo fmt --all && cargo clippy --workspace --all-targets
 ```
 
-`CGO_ENABLED=0` is mandatory for the portable binary. Without it you get a
-dynamically linked build that will not run on other machines.
+### Toolchain notes
 
-### Toolchain traps
+1. **Set `CARGO_TARGET_DIR=build/cargo`.** mise does it; the build script defaults
+   to it. A stray `target/` is garbage, and `clean.sh` removes it.
+2. **No Xcode project.** The machine has only the Command Line Tools. SwiftPM builds
+   the app; the script assembles the bundle and ad-hoc signs it. Do not add an
+   `.xcodeproj` or XcodeGen without asking.
+3. **Generated bindings are not committed.** `build-macos.sh` writes
+   `apps/macos/Sources/BookManagerFFI/{book_manager_ffiFFI.h,module.modulemap}` and
+   `apps/macos/Sources/Bookshelf/Generated/book_manager_ffi.swift`. Rerun it after
+   changing `crates/ffi`. The modulemap gets a `link "book_manager_ffi"` line added.
+4. **Bindings are generated from the host-arch dylib** (`crate-type` includes
+   `cdylib` for that reason). The app links the `staticlib`, `lipo`'d for universal
+   builds into `build/lib/`.
+5. **Release builds matter for real libraries.** SHA-256 in a debug build is very
+   slow; a first sync of ~13 GB looks hung in a debug app.
+6. **mise:** a bare `mise exec --` fails on the maintainer's machine (the global
+   config pins an unavailable Java). Name the tool: `mise exec go@1.24 -- ...`.
+7. **Legacy Go:** `github.com/pdfcpu/pdfcpu` must stay at `v0.11.1` (newer needs
+   Go >= 1.25). Run `GOTOOLCHAIN=local` with `go mod tidy`. Build with
+   `CGO_ENABLED=0` from `legacy/`.
 
-1. **`mise exec --` does not work.** The global `~/.config/mise/config.toml` on the
-   maintainer's machine pins an unavailable Java version, so bare `mise exec` fails
-   before Go starts. Always name the tool: `mise exec go@1.24 -- <cmd>`.
+### Rust dependencies
 
-2. **`github.com/pdfcpu/pdfcpu` must stay at `v0.11.1`.** v0.12.0 and newer require
-   Go >= 1.25, v0.15.0+ requires 1.25, and v0.16.x requires 1.26. Bumping it forces a
-   Go upgrade and a toolchain download. pdfcpu is used for reading and writing PDF
-   metadata and for extracting PDF covers; it roughly doubles the binary size
-   (16 MB -> 27 MB).
-
-3. After any dependency change run `GOTOOLCHAIN=local mise exec go@1.24 -- go mod tidy`.
-   Without `GOTOOLCHAIN=local`, Go will silently rewrite `go.mod` to a newer language
-   version to satisfy a dependency, which then fails to build under Go 1.24.
-
-4. `go mod tidy` may print missing `go.sum` entries first. Re-run it, then build.
+rusqlite (bundled SQLite), zip, quick-xml, lopdf (PDF read and incremental write),
+ureq + rustls with ring and webpki roots (Open Library only), sha2, regex, walkdir,
+time, serde/serde_json, thiserror, tempfile; uniffi in `crates/ffi`. All are pure
+Rust apart from bundled SQLite and ring's C/assembly, so nothing depends on system
+libraries. Discuss new dependencies before adding them.
 
 ## Architecture
 
+### Library, locking, jobs
+
+`Library::open(root, db_path)` canonicalizes the root, opens or creates
+`<root>/.book-manager/catalog.sqlite`, and takes an **exclusive lock on
+`.book-manager/lock` for its whole lifetime**. A second open, in any process, fails
+with `Error::Locked`. The legacy Go app does **not** take this lock: never run both
+against one library.
+
+File-changing jobs (sync, metadata refresh, online fetch and apply, delete, trash
+restore and purge, cleanup, organize and undo) take one in-process job mutex with
+`try_lock`; a second job gets `Error::Busy` immediately instead of queueing. Reads and
+catalogue-only edits (`update_book`, `bulk_tag`) take no job lock. SQLite runs in
+WAL mode with a 10 s busy timeout. `PRAGMA user_version` is `SCHEMA_VERSION` (1); a
+newer catalogue is refused rather than downgraded.
+
+Progress goes to the `Observer` as `Event`s (`JobStarted`, `JobProgress`,
+`JobFinished`, `CatalogChanged`) on the worker thread. Sync reports `total = 0`
+(unknown) with a running count. `current_job()` is the pollable equivalent.
+
 ### Sync
 
-`syncUnlocked` walks the bookshelf, skipping `appDataDirName` (`.book-manager`).
+`sync_locked` walks the root in sorted order, skipping `.book-manager`. The skip is
+**load-bearing**: indexing `.book-manager/trash/` made deleted books reappear,
+created nested trash paths, and re-hashed ~12 GB per scan. After committing, rows
+whose path starts with `.book-manager/` are deleted in case an old catalogue has them.
 
-The skip is **load-bearing**, not an optimisation. `.book-manager/trash/` holds
-deleted books; indexing it caused deleted books to reappear in the catalogue,
-created nested `trash/RUN_A/.book-manager/trash/RUN_B/...` paths, and made every
-scan re-hash ~12 GB. After committing the scan, rows whose `path` starts with
-`.book-manager/` are deleted defensively in case an older catalogue still has them.
+Change detection is `(size, modified_at)`. **`modified_at` must be byte-identical to
+Go's RFC3339Nano** (UTC, trailing fractional zeros trimmed; see `timefmt.rs`), or
+every file looks changed and gets re-hashed and rewritten. Only changed files are
+hashed and re-parsed. A new or changed file gets its derived title and author
+written into it (`consolidate`), like the legacy app; unchanged files are never
+written. Fingerprints drive rename detection, which keeps status, tags, notes and
+metadata. Missing files become `available = 0`, never deleted.
 
-Per-file change detection uses `(size, modified_at)`. Only changed files are
-re-hashed (SHA-256) and re-parsed. Fingerprints enable rename detection and exact
-duplicate detection.
-
-`syncMu` serialises all scanning and metadata jobs. `stateMu` guards the
-progress/status fields exposed by `/api/sync/status` and `/api/metadata/status`.
+`PDF_METADATA_VERSION` invalidates cached PDF titles when extraction changes. Bump it
+whenever PDF extraction semantics change.
 
 ### Metadata extraction
 
-`extractMetadata(path, format)` handles `epub` (full OPF parse) and `pdf` (pdfcpu
-Info dictionary read). Other formats return empty, and callers fall back to
-filename-derived values.
+`metadata::extract(path, format)` handles `epub` and `pdf`; other formats fall back
+to filename-derived values. The EPUB parser deliberately mirrors Go `encoding/xml`
+semantics: elements match by local name, only direct character data counts, and the
+last repeated element wins. Breaking this changes titles across the library.
 
-PDFs must be read through pdfcpu, not by scanning raw bytes for `/Title`. PDFs
-commonly contain outline entries with `/Title` values encoded for bookmarks; a
-regex picks those up and produces garbage author/title pairs. pdfcpu also handles
-object streams and empty-password encryption.
+PDFs are read through lopdf's Info dictionary, **never by scanning bytes for
+`/Title`**: outline (bookmark) entries carry `/Title` too. Values may be indirect
+references (`/Title 12 0 R`), so they are dereferenced with a full load as fallback.
+PDFDocEncoding and UTF-16 are decoded properly, which fixes a few titles the Go
+version garbled.
 
-`pdfMetadataVersion` on each `books` row invalidates cached PDF metadata
-when the extractor changes. On sync, outdated rows are re-read without re-hashing
-the file or rewriting it. Bump the constant whenever PDF extraction semantics
-change.
-
-Series comes from three sources, in priority order:
-
-1. `calibre:series` / `calibre:series_index` OPF meta tags.
-2. EPUB 3 `belongs-to-collection` / `collection-type` / `group-position`.
-3. Filename and folder heuristics in `seriesFromFilename`.
-
-Real-world note: many Kindle/KOReader-converted EPUBs (for example the
-"My Hero Academia Vigilantes" collection) carry **no series metadata at all**, so
-the heuristic path is the common case, not the fallback. The heuristic tolerates
-singular/plural and punctuation differences between folder and filename.
-
-`meaningfulTitle` rejects placeholder titles such as `0 (2)` that comics archives
-commonly contain, falling back to the filename.
-
-PDF covers are rendered from page 1 with QuickLook on macOS or `pdftoppm`/`mutool`
-on Linux, falling back to the largest embedded first-page image through pdfcpu.
-Rendered covers are cached under `.book-manager/covers/` and regenerated when the
-book file's mtime is newer than the cache.
+Series priority: `calibre:series`/`calibre:series_index`, then EPUB 3
+`belongs-to-collection`, then `series_from_filename`. Many converted EPUBs (the
+"My Hero Academia Vigilantes" set, for example) have no series metadata, so the
+heuristic is the common case. `meaningful_title` rejects placeholders such as `0 (2)`.
 
 ### Writing metadata into files
 
-`consolidateMetadata` rewrites EPUB OPF or PDF Info properties. It is invoked on
-local metadata refresh, on confirmed online metadata, and after saving book
-metadata. It is **not** invoked on ordinary sync for unchanged files.
+`metadata::consolidate` runs on metadata refresh, on applied online matches, and for
+new or changed files during sync. **It does not run when status, tags or notes are
+saved**: those are catalogue-only. Every write goes through `fsutil::atomic_rewrite`
+(temp file in the same directory, original permissions kept, then rename).
 
-All writes go through `atomicRewrite`: write to a temp file in the same directory,
-then `os.Rename` over the original. Never edit a book in place.
+- **EPUB:** every entry except the OPF is raw-copied (identical bytes, CRC,
+  compression, order; `mimetype` stays first and stored). OPF edits are textual
+  regex replacements, and replacement text is inserted literally, never expanded
+  (`$1` in a title must survive). Only ISBN-like `dc:identifier`s are replaced; the
+  package's unique identifier (often a UUID) is never touched. Series is written as
+  `calibre:series` metas.
+- **PDF:** an incremental update appends a new Info dictionary; the original bytes
+  stay a prefix of the file. A PDF whose xref offset is 0 or needed recovery is
+  **refused** ("cross-reference table is damaged"), because appending to a broken
+  xref can make it unreadable. Two files in the real library hit this; that is
+  expected.
+- A file that cannot be written counts as `failed`/`not_written`, and the run
+  continues.
 
-EPUB rewriting replaces the whole zip entry-by-entry, preserving compression
-method. `updateOPFMetadata` uses `ReplaceAllStringFunc` rather than
-`ReplaceAllString` because the replacement text can contain `$` sequences, which
-`Expand` would mangle.
+### Covers
+
+EPUB covers come from the file. PDF covers are rendered by the UI (PDFKit on macOS),
+handed to `store_cover`, and cached as `.book-manager/covers/pdf-<id>` (same naming as
+legacy). `cover()` returns a cached PDF cover only while it is newer than the book
+file. `embedded_pdf_cover` (the largest JPEG on page 1) is the fallback.
 
 ### Deletion and trash
 
-Deletions never unlink files. Files move to
-`.book-manager/trash/<run-id>/<original relative path>`.
+Deletion never unlinks. Files move to
+`.book-manager/trash/<run-id>/<original relative path>`. Run IDs come from
+`timefmt::run_id`; `trash::valid_run_id` rejects anything outside `[A-Za-z0-9._-]`
+and any `..`, because the ID becomes a path segment. Keep that check on any new
+trash entry point.
 
-- `/api/trash` lists runs with file counts and sizes.
-- `/api/trash/restore` moves files back and re-syncs. It refuses if any original
-  path is occupied.
-- `/api/trash/delete` permanently removes a run.
+Restore checks **every** target first. If any is occupied, it fails with
+`Conflict` and moves nothing; a failure halfway through rolls back. Afterwards the
+emptied directories are removed deepest-first (excluding the run directory itself,
+which is removed last), then the library re-syncs. Deleting a stale selection
+(an ID that no longer exists) rolls back any moves already made.
 
-`validTrashRunID` rejects anything outside `[A-Za-z0-9._-]` and any `..`, since the
-run ID becomes a path segment. Keep this validation on any new trash endpoint.
-
-After restore, the emptied directory skeleton is removed deepest-first. Removing
-`runPath` in the same pass fails, so `runPath` itself is excluded from that list.
-
-There is **no automatic retention policy**. Nothing is deleted on a timer. If a
-retention policy is ever added it must be opt-in, visible in the Trash view, and
-never remove the newest run.
+There is **no automatic retention**. A retention policy would have to be opt-in,
+visible in the Trash UI, and never remove the newest run.
 
 ### Organization
 
-`organizationProposals` builds a `Author/Title/Title.ext` layout. Apply refuses any
-collision, moves files, re-syncs, and records the move in `organization_moves` for
-undo. Undo applies to the most recent not-yet-undone run only.
+`organization_preview` proposes `Author/Title/Title.ext`. Apply refuses any
+collision, moves, re-syncs, and records the run for undo; on failure it rolls back.
+Undo reverts only the most recent run that has not been undone.
 
-## Frontend notes
+### Online metadata
 
-- One file. CSS and JS are inline in `web/index.html`.
-- Icons are inline SVG paths in the `icons` object, rendered by `iconButton()`.
-  Add new icons there rather than introducing an icon font or CDN.
-- **`pinDialogActions(selector)` prepends `.detail-actions` to a dialog's root and
-  adds `.dialog-actions` (sticky top).** It is called for detail, cleanup, trash,
-  online-candidate, and organization dialogs, but deliberately **not** for the
-  confirmation dialog.
-- `.dialog-actions` must not carry a negative top margin. Doing so caused the
-  confirm dialog's buttons to overlap and slice its message text in half.
-- `color-scheme: light` is set on `:root`. Without it, a dark-mode OS renders UA
-  widgets against the light palette and dialogs become unreadable.
-- Status polling must never redraw the card grid. `pollSyncStatus` and
-  `pollMetadataStatus` only update status text and buttons; `load()` is called on
-  search/filter change and when a job actually completes. An earlier version called
-  `load()` on a 2 s interval, which rebuilt every card and caused visible flicker.
+`fetch_online_metadata` and `search_metadata` query Open Library (15 s timeout,
+fixed user agent, no personal data) and store **candidates** only.
+`apply_online_metadata` writes the chosen candidates, at most one per book, into the
+catalogue and then consolidates the files. Matches are fuzzy: never auto-apply.
+
+## The FFI layer and the macOS app
+
+`crates/ffi` only converts types: `BookLibrary` (object), records mirroring the
+core's model, `LibraryError`, and the `LibraryObserver` foreign trait. Every method
+blocks. Keep logic in the core so other front ends get it for free.
+
+Notes on `apps/macos`:
+
+- `LibraryStore` (main actor) owns the `BookLibrary`. Every call runs off the main
+  thread (`offMain` / `perform`). The bookshelf path persists in `UserDefaults`
+  (`libraryRoot`, bundle id `dev.bookmanager.bookshelf`).
+- `EventRelay` delivers observer events with `DispatchQueue.main.async`, **not** a
+  `Task` per event. Separate tasks are not ordered, and a `JobFinished` that overtook
+  its `JobStarted` left the UI stuck on "Syncing…".
+- Reload on `CatalogChanged` and on filter changes, never on a timer. (The legacy UI
+  rebuilt every card every 2 s and flickered.)
+- PDF rendering is limited to 3 at a time (`AsyncLimiter`) to bound memory.
+- Destructive and network actions always go through a confirmation dialog.
+- The generated Swift lives in the same module as the app.
 
 ### Verifying UI changes
 
-Do not eyeball CSS. Render it and look. Build a throwaway harness with the real
-stylesheet extracted from `web/index.html`:
+Render it and look; do not reason about layout. With the app built:
 
 ```sh
-python3 - <<'PY'
-import re
-src = open('web/index.html', encoding='utf-8').read()
-css = re.search(r'<style>(.*?)</style>', src, re.S).group(1)
-open('/tmp/harness.html','w').write(f"<!doctype html><style>{css}</style><body>...</body>")
-PY
-firefox --headless --profile "$(mktemp -d)" --window-size=1200,800 \
-  --screenshot /tmp/out.png file:///tmp/harness.html
+defaults write dev.bookmanager.bookshelf libraryRoot /path/to/sandbox-copy
+open build/Bookshelf.app
+# find the window id with CGWindowListCopyWindowInfo, then:
+screencapture -x -o -l <window-id> /tmp/shot.png
 ```
 
-Add `<script>document.getElementById('d').showModal()</script>` to test real modal
-rendering; an `open` attribute renders inline and hides backdrop bugs.
-
-This technique is how the confirmation-dialog clipping bug was found.
+`defaults write dev.bookmanager.bookshelf layout list` switches to the table view.
 
 ## Local testing against the real library
 
-The maintainer keeps a live library at `~/bookshelf` with the binary copied in.
-**Do not run destructive operations against it.** The catalogued library contains
-roughly 690 books and ~13 GB.
+The maintainer's live library is `~/book-library` (about 707 books and 13 GB;
+catalogue in `~/book-library/.book-manager/catalog.sqlite`). **Never run destructive
+or rewriting operations against it**: no sync from a new build, no refresh, no
+restore, no organize. Read-only commands (`bm compare`, `bm extract`, `sqlite3
+.backup`) are fine.
 
-Use a sandbox copy for anything that deletes, restores, or rewrites files:
+Work on an APFS clone. It is instant and takes no extra space:
 
 ```sh
-cp -r "~/bookshelf/Manga & Comics/My Hero Academia Vigilantes" /tmp/mha/
-book-manager -no-browser -bookshelf /tmp/mha -db /tmp/mha.sqlite -addr 127.0.0.1:8799
+cp -cR ~/book-library /tmp/clone
+rm -f /tmp/clone/.book-manager/catalog.sqlite-*      # drop a live WAL
+sqlite3 ~/book-library/.book-manager/catalog.sqlite ".backup /tmp/clone/.book-manager/catalog.sqlite"
 ```
 
-Background servers started from a tool call are killed when the call returns.
-Start, query, and kill within a **single** shell invocation, and always `kill` at
-the end.
+Parity checks used during the port:
+
+- `bm extract <lib> <paths>` vs the Go extractor over every file (only 2 PDF
+  differences, both correct decodes on the Rust side).
+- `bm compare <lib> <catalog>`: timestamps, sizes, sampled hashes.
+- After `bm refresh` on a clone, open every PDF with PDFKit (page counts unchanged).
+  `crates/cli/examples/stress_epub.rs` rewrites every EPUB title and checks entries,
+  CRCs and order.
+
+Background processes started from a tool call die when the call returns. Start,
+check, and stop within one shell invocation.
 
 ## Testing conventions
 
-- Tests use `t.TempDir()` and an in-memory SQLite DB named per test, with
-  `db.SetMaxOpenConns(1)` because the shared in-memory cache needs a single
-  connection.
-- Sync tests write dummy content (`[]byte("pdf")`) that is not a valid PDF or
-  EPUB. `consolidateMetadata` logs `metadata consolidation skipped ...` warnings
-  for these. **That output is expected and the tests are still passing.**
-- `newTestApp(t, name)` is the shared helper for trash/metadata tests.
-- `writeTestEPUB(t, opf)` builds a minimal valid EPUB for metadata tests.
-- Cover the destructive paths: trash restore, purge, app-data exclusion, and
-  rejection of unsafe run IDs.
-
-## API reference
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/api/books` | List/filter by `q`, `format`, `status`, `tag` (exact, case-insensitive; `__none__` = untagged); searches title, author, folder, filename, tags, series |
-| GET | `/api/tags` | Every tag with its book count; case variants merged under the most common spelling |
-| POST | `/api/books/tags` | Bulk add/remove tags (JSON `{ids, add, remove}`); catalogue only, files untouched |
-| GET | `/api/book/{id}` | Full record including series and extended metadata |
-| PATCH | `/api/book/{id}` | Save status, tags, notes; then consolidates into the file |
-| POST | `/api/books/delete` | Move books to trash (JSON `{ids:[...]}`) |
-| POST | `/api/sync` | Start a background scan (202, or 409 if running) |
-| GET | `/api/sync/status` | `syncing`, `result`, `error` |
-| POST | `/api/open/{id}` | Open with the OS default reader |
-| POST | `/api/reveal/{id}` | Show in Finder / Explorer / parent folder |
-| GET | `/api/cover/{id}` | EPUB/PDF cover image bytes |
-| GET | `/api/preview/{id}` | Inline PDF bytes (endpoint retained; UI no longer embeds it) |
-| GET | `/api/export` | JSON catalogue download |
-| POST | `/api/metadata/refresh` | Start local metadata refresh (202) |
-| POST | `/api/metadata/fetch-online` | Start Open Library lookup (202) |
-| GET | `/api/metadata/status` | `running`, `operation`, `current`, `total`, `failed`, `error` |
-| GET | `/api/metadata/candidates` | Stored online candidates for review |
-| POST | `/api/metadata/apply-online` | Apply selected candidates, then consolidate |
-| POST | `/api/metadata/search` | Per-book Open Library search (JSON `{bookId, query}`) |
-| GET | `/api/cleanup/candidates` | Exact duplicates, possible duplicates, same ISBN, unavailable |
-| POST | `/api/cleanup/delete` | Move selected candidates to trash |
-| POST | `/api/cleanup/forget/{id}` | Drop an unavailable catalogue record |
-| GET | `/api/organize/preview` | Proposed human-readable paths |
-| POST | `/api/organize/apply` | Perform the moves (409 on any collision) |
-| POST | `/api/organize/undo` | Revert the latest run |
-| GET | `/api/trash` | List trash runs with sizes |
-| POST | `/api/trash/restore` | Restore a run |
-| POST | `/api/trash/delete` | Permanently delete a run |
-
-Mutating endpoints are POST-only and return 405 otherwise.
-
-## Behaviour worth knowing before changing it
-
-- **Tags live in the catalogue only.** `books.tags` is a `", "`-joined string,
-  normalised by `parseTags` (trimmed, whitespace collapsed, case-insensitive
-  dedupe). Bulk tagging deliberately does not call `consolidateMetadata`, so tagging
-  hundreds of books never rewrites files. Sync never touches `tags`, and rename
-  detection preserves them.
-
-- **Offline by default.** Only `fetch-online` and `metadata/search` touch the
-  network, both user-initiated. No telemetry, no CDN, no font downloads.
-- **Metadata refresh is slow on purpose.** It rewrites every EPUB/PDF, so a 690-book
-  library takes tens of seconds. Progress is exposed via `/api/metadata/status`.
-- **Online matches need manual selection.** Open Library title searches are fuzzy;
-  applying blindly corrupts titles. Never auto-apply.
-- **Renames preserve metadata** through SHA-256 fingerprint matching.
-- **Unavailable books are retained** as catalogue records marked unavailable, not
-  deleted, so metadata survives a temporarily missing drive.
+- Integration tests use `common::Shelf` (a temp dir plus an open `Library`) with
+  helpers to write files, run SQL, and build minimal EPUBs (`simple_epub`,
+  `epub_bytes`) and PDFs (`simple_pdf`, `pdf_bytes`, `stream`).
+- Dummy book content (`b"pdf"`) is not a valid PDF or EPUB; consolidation logs
+  `metadata consolidation skipped ...`. That output is expected.
+- Cover the destructive paths for any change near them: trash restore
+  (all-or-nothing), purge, app-data exclusion, unsafe run IDs, stale selections,
+  organize collisions and undo.
 
 ## Known gaps
 
-- Cross-platform packaging is untested beyond Linux; `explorer /select,` and
-  `open -R` paths have not been exercised.
-- CBZ/CBR and MOBI metadata extraction is not implemented; only EPUB and PDF.
-- The embedded PDF preview endpoint is unused by the UI and can be removed.
-- No FTS index; search uses `LIKE`, which is acceptable at this scale but will slow
-  down on much larger libraries.
-- Series names are not normalised across sources, so a library can legitimately show
-  `My Hero Academia Vigilantes` and `My Hero Academia, Vigilantes` as separate series.
+- Only macOS has a native app. Windows and Linux would add front ends on `crates/ffi`.
+- CBZ/CBR and MOBI metadata and covers are not implemented.
+- Search uses `LIKE`; there is no FTS index.
+- Series names are not normalised across sources.
+- The app is ad-hoc signed, not notarized.
