@@ -201,6 +201,7 @@ name = "book-manager-ffi"
 version = "0.1.0"
 dependencies = [
  "book-manager-core",
+ "thiserror",
  "uniffi",
 ]
 

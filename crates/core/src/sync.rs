@@ -56,6 +56,12 @@ impl Library {
                 !(entry.file_type().is_dir() && entry.file_name() == APP_DATA_DIR)
             });
         let mut found: Vec<Found> = Vec::new();
+        // Restore and organize reuse this scan under their own job; only a Sync job
+        // reports scan progress. The total is unknown while walking, so it stays 0.
+        let report = self
+            .current_job()
+            .is_some_and(|state| state.job == Job::Sync);
+        let mut last_report = std::time::Instant::now();
         for entry in walker {
             let entry = entry.map_err(|e| Error::other(format!("scanning bookshelf: {e}")))?;
             if entry.file_type().is_dir() {
@@ -147,6 +153,10 @@ impl Library {
                 fingerprint,
                 metadata_version,
             });
+            if report && last_report.elapsed() >= std::time::Duration::from_millis(100) {
+                self.job_progress(Job::Sync, found.len() as u32, 0, 0);
+                last_report = std::time::Instant::now();
+            }
         }
         drop(cached);
         found.sort_by_key(|book| book.title.to_lowercase());

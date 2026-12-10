@@ -8,8 +8,10 @@ publish.workspace = true
 
 [lib]
 name = "book_manager_ffi"
-crate-type = ["staticlib", "lib"]
+# staticlib is linked into the app; cdylib is what uniffi-bindgen reads metadata from.
+crate-type = ["staticlib", "cdylib", "lib"]
 
 [dependencies]
 book-manager-core = { version = "0.1.0", path = "../core" }
+thiserror = "2.0.21"
 uniffi = "0.33.0"
