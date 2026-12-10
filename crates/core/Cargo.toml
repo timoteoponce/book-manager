@@ -24,3 +24,8 @@ time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "gzip", "rustls-webpki-roots"] }
 walkdir = "2"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+rusqlite = "0.44.0"
+tempfile = "3.27.0"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

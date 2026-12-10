@@ -172,3 +172,47 @@ pub enum Event {
     /// Books, tags or files changed; lists should reload.
     CatalogChanged,
 }
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashSummary {
+    pub runs: Vec<TrashRun>,
+    pub total_files: u64,
+    pub total_bytes: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizeOutcome {
+    pub moved: u32,
+    pub run_id: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshOutcome {
+    pub refreshed: u32,
+    pub failed: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchOutcome {
+    pub books: u32,
+    pub candidates: u32,
+    pub failed: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyOutcome {
+    pub applied: u32,
+    /// Books whose catalogue entry was updated but whose file could not be rewritten.
+    pub not_written: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cover {
+    pub bytes: Vec<u8>,
+    pub media_type: String,
+}

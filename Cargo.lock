@@ -172,6 +172,8 @@ dependencies = [
  "lopdf",
  "rusqlite",
  "serde_json",
+ "walkdir",
+ "zip",
 ]
 
 [[package]]
