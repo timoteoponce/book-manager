@@ -1,0 +1,174 @@
+//! Plain data types returned by the core. Field names serialize in camelCase so the
+//! CLI's JSON output matches the legacy HTTP API.
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Book {
+    pub id: i64,
+    pub path: String,
+    pub folder: String,
+    pub filename: String,
+    pub title: String,
+    pub author: String,
+    pub format: String,
+    pub size: i64,
+    pub modified_at: String,
+    pub status: String,
+    pub tags: String,
+    pub notes: String,
+    pub last_synced_at: String,
+    pub available: bool,
+    pub series: String,
+    pub series_index: String,
+}
+
+/// A book with the extended metadata stored in `book_metadata`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookDetail {
+    pub book: Book,
+    pub publisher: String,
+    pub published_at: String,
+    pub isbn: String,
+    pub language: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncResult {
+    pub indexed: u32,
+    pub renamed: u32,
+    pub unavailable: u32,
+}
+
+/// Filters for [`crate::Library::books`]. Empty strings mean "no filter".
+#[derive(Debug, Clone, Default)]
+pub struct BookFilter {
+    /// Free text matched against title, author, folder, filename, tags and series.
+    pub query: String,
+    pub format: String,
+    /// A reading status, or [`crate::catalog::UNSET`] for books without one.
+    pub status: String,
+    /// An exact, case-insensitive tag, or [`crate::tags::UNTAGGED`].
+    pub tag: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BookUpdate {
+    pub status: String,
+    pub tags: String,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TagCount {
+    pub name: String,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CleanupReason {
+    ExactDuplicate,
+    SameIsbn,
+    PossibleDuplicate,
+    UnavailableRecord,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupCandidate {
+    pub id: i64,
+    pub reason: CleanupReason,
+    /// `high` or `medium`.
+    pub confidence: String,
+    pub path: String,
+    pub title: String,
+    pub author: String,
+    pub format: String,
+    pub size: i64,
+    pub modified_at: String,
+    /// Path of the copy that would be kept, for duplicate reasons.
+    pub duplicate_of: String,
+    pub available: bool,
+    pub isbn: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupOutcome {
+    pub moved_to_trash: u32,
+    pub forgotten: u32,
+    pub trash_run: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizationProposal {
+    pub id: i64,
+    pub current: String,
+    pub proposed: String,
+    pub collision: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashRun {
+    pub id: String,
+    pub files: u64,
+    pub bytes: u64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnlineCandidate {
+    pub id: i64,
+    pub book_id: i64,
+    pub book_title: String,
+    pub provider: String,
+    pub external_id: String,
+    pub title: String,
+    pub author: String,
+    pub publisher: String,
+    pub published_at: String,
+    pub isbn: String,
+    pub language: String,
+    pub description: String,
+    pub series: String,
+    pub series_index: String,
+    pub cover_url: String,
+    pub fetched_at: String,
+}
+
+/// Progress of the long-running jobs, pushed to the [`crate::Observer`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Job {
+    Sync,
+    RefreshMetadata,
+    FetchOnlineMetadata,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "type")]
+pub enum Event {
+    JobStarted {
+        job: Job,
+    },
+    JobProgress {
+        job: Job,
+        current: u32,
+        total: u32,
+        failed: u32,
+    },
+    JobFinished {
+        job: Job,
+        error: Option<String>,
+    },
+    /// Books, tags or files changed; lists should reload.
+    CatalogChanged,
+}

@@ -1,2 +1,19 @@
 [tools]
 go = "1.24"
+rust = "1.100"
+
+[env]
+# Every build product lands under build/, which scripts/clean.sh removes.
+CARGO_TARGET_DIR = "{{config_root}}/build/cargo"
+
+[tasks.test]
+description = "Run Rust core tests"
+run = "cargo test --workspace"
+
+[tasks.app]
+description = "Build the macOS app into build/Bookshelf.app"
+run = "scripts/build-macos.sh"
+
+[tasks.clean]
+description = "Remove every build product"
+run = "scripts/clean.sh"

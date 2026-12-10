@@ -1,0 +1,19 @@
+[package]
+name = "book-manager-cli"
+description = "Developer CLI: inspect a library, run the core, compare against the legacy catalogue."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "bm"
+path = "src/main.rs"
+
+[dependencies]
+book-manager-core = { version = "0.1.0", path = "../core" }
+rusqlite = "0.44.0"
+serde_json = "1.0.157"
+
+[dev-dependencies]
+lopdf = { version = "0.48.0", default-features = false }
