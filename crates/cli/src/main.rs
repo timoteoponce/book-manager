@@ -199,8 +199,9 @@ fn compare(library: &Path, catalog: &Path, hash: usize) -> ExitCode {
                 && series.is_empty()
                 && publisher.is_empty()
                 && language.is_empty())
+            && let Ok(found) = metadata::extract(&full, "epub")
         {
-            if let Ok(found) = metadata::extract(&full, "epub") {
+            {
                 let pairs = [
                     ("isbn", isbn, &found.isbn),
                     ("series", series, &found.series),
