@@ -46,7 +46,7 @@ legacy/                    Go web app (main.go, web/index.html), unchanged behav
 cargo test --workspace                 # or: mise run test
 scripts/build-macos.sh                 # or: mise run app  -> build/Bookshelf.app
 DEBUG=1 scripts/build-macos.sh         # debug Rust + Swift
-UNIVERSAL=1 scripts/build-macos.sh     # arm64 + x86_64 (needs a full Xcode for Swift)
+UNIVERSAL=1 scripts/build-macos.sh     # arm64 + x86_64 (rustup target add x86_64-apple-darwin)
 scripts/clean.sh                       # or: mise run clean
 cargo fmt --all && cargo clippy --workspace --all-targets
 ```

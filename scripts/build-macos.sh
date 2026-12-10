@@ -2,8 +2,8 @@
 # Build build/Bookshelf.app.
 #
 #   scripts/build-macos.sh              native architecture, release
-#   UNIVERSAL=1 scripts/build-macos.sh  arm64 + x86_64 (needs both Rust targets and,
-#                                       for Swift, a full Xcode as on GitHub runners)
+#   UNIVERSAL=1 scripts/build-macos.sh  arm64 + x86_64 (needs both Rust targets:
+#                                       rustup target add x86_64-apple-darwin)
 #   DEBUG=1 scripts/build-macos.sh      debug build of both Rust and Swift
 #
 # Everything is written under build/ (remove it with scripts/clean.sh). The generated
@@ -44,10 +44,17 @@ mkdir -p "$package/Sources/Bookshelf/Generated"
 cp "$bindings/book_manager_ffi.swift" "$package/Sources/Bookshelf/Generated/"
 
 echo "==> Swift app ($swift_config)"
-swift_archs=()
-if [[ "${UNIVERSAL:-}" == 1 ]]; then swift_archs=(--arch arm64 --arch x86_64); fi
-swift build --package-path "$package" --scratch-path "$root/build/swift" -c "$swift_config" ${swift_archs[@]+"${swift_archs[@]}"}
-binary="$(swift build --package-path "$package" --scratch-path "$root/build/swift" -c "$swift_config" ${swift_archs[@]+"${swift_archs[@]}"} --show-bin-path)/Bookshelf"
+# One build per architecture, merged with lipo. (`swift build --arch a --arch b`
+# needs a full Xcode; per-triple builds work with only the Command Line Tools.)
+binaries=()
+for target in "${targets[@]}"; do
+  arch="${target%%-*}"; [[ "$arch" == aarch64 ]] && arch=arm64
+  triple="$arch-apple-macosx$MACOSX_DEPLOYMENT_TARGET"
+  swift build --package-path "$package" --scratch-path "$root/build/swift" -c "$swift_config" --triple "$triple"
+  binaries+=("$(swift build --package-path "$package" --scratch-path "$root/build/swift" -c "$swift_config" --triple "$triple" --show-bin-path)/Bookshelf")
+done
+binary="$root/build/Bookshelf"
+lipo -create "${binaries[@]}" -output "$binary"
 
 echo "==> Bundle"
 rm -rf "$app"

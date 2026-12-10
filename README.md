@@ -65,8 +65,8 @@ legacy/            the original Go web app, kept until the native apps fully rep
 ## Build
 
 Toolchains are pinned in `mise.toml` and `rust-toolchain.toml` (Rust 1.100). Building
-the app needs the Xcode Command Line Tools; a full Xcode is not required for a
-native-architecture build.
+the app needs only the Xcode Command Line Tools, including universal (arm64 + x86_64)
+builds.
 
 ```sh
 mise run app        # build/Bookshelf.app (ad-hoc signed)
