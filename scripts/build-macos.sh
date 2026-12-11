@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build build/Bookshelf.app.
+# Build build/PJ-books.app.
 #
 #   scripts/build-macos.sh              native architecture, release
 #   UNIVERSAL=1 scripts/build-macos.sh  arm64 + x86_64 (needs both Rust targets:
@@ -12,7 +12,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/build/cargo}"
-app="$root/build/Bookshelf.app"
+app="$root/build/PJ-books.app"
 package="$root/apps/macos"
 profile=release; cargo_flag=--release; swift_config=release
 if [[ "${DEBUG:-}" == 1 ]]; then profile=debug; cargo_flag=; swift_config=debug; fi
@@ -40,8 +40,8 @@ cp "$bindings/book_manager_ffiFFI.h" "$package/Sources/BookManagerFFI/"
 # SwiftPM wants module.modulemap; also tell the linker which library backs it.
 perl -pe 's/^    export \*$/    link "book_manager_ffi"\n    export */' "$bindings/book_manager_ffiFFI.modulemap" \
   > "$package/Sources/BookManagerFFI/module.modulemap"
-mkdir -p "$package/Sources/Bookshelf/Generated"
-cp "$bindings/book_manager_ffi.swift" "$package/Sources/Bookshelf/Generated/"
+mkdir -p "$package/Sources/PJBooks/Generated"
+cp "$bindings/book_manager_ffi.swift" "$package/Sources/PJBooks/Generated/"
 
 echo "==> Swift app ($swift_config)"
 # One build per architecture, merged with lipo. (`swift build --arch a --arch b`
@@ -51,18 +51,18 @@ for target in "${targets[@]}"; do
   arch="${target%%-*}"; [[ "$arch" == aarch64 ]] && arch=arm64
   triple="$arch-apple-macosx$MACOSX_DEPLOYMENT_TARGET"
   swift build --package-path "$package" --scratch-path "$root/build/swift" -c "$swift_config" --triple "$triple"
-  binaries+=("$(swift build --package-path "$package" --scratch-path "$root/build/swift" -c "$swift_config" --triple "$triple" --show-bin-path)/Bookshelf")
+  binaries+=("$(swift build --package-path "$package" --scratch-path "$root/build/swift" -c "$swift_config" --triple "$triple" --show-bin-path)/PJBooks")
 done
-binary="$root/build/Bookshelf"
+binary="$root/build/PJ-books"
 lipo -create "${binaries[@]}" -output "$binary"
 
 echo "==> Bundle"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$binary" "$app/Contents/MacOS/Bookshelf"
+cp "$binary" "$app/Contents/MacOS/PJ-books"
 cp "$package/Resources/Info.plist" "$app/Contents/Info.plist"
 if [[ -f "$package/Resources/AppIcon.icns" ]]; then cp "$package/Resources/AppIcon.icns" "$app/Contents/Resources/"; fi
 # Ad-hoc signature: enough to run locally. A downloaded copy needs right-click > Open
-# once (or `xattr -dr com.apple.quarantine Bookshelf.app`) without a Developer ID.
+# once (or `xattr -dr com.apple.quarantine PJ-books.app`) without a Developer ID.
 codesign --force --sign - --timestamp=none "$app"
 echo "built $app"

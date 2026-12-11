@@ -9,7 +9,7 @@ breaking them causes silent data corruption.
 
 A catalogue for an existing bookshelf, indexed in place. An OS-independent Rust core
 (`crates/core`) does all the work; native apps sit on top through UniFFI bindings.
-The first app is **Bookshelf**, a SwiftUI macOS app in `apps/macos`. The original Go
+The first app is **PJ-books**, a SwiftUI macOS app in `apps/macos`. The original Go
 web app is kept in `legacy/` until the native apps fully replace it.
 
 Design rules the project must not violate:
@@ -32,7 +32,7 @@ crates/core/tests          integration tests (sync_and_catalog, metadata_files, 
 crates/ffi                 UniFFI layer: type conversion only, no logic
 crates/uniffi-bindgen      the bindgen binary, so the generator version matches the runtime
 crates/cli                 `bm` tool: sync/books/tags/refresh + compare/extract parity checks
-apps/macos                 SwiftPM package for Bookshelf.app
+apps/macos                 SwiftPM package for PJ-books.app
 scripts/build-macos.sh     Rust staticlib -> bindings -> swift build -> .app bundle
 scripts/install-macos.sh   builds, then installs into ~/Applications (mise run install)
 scripts/clean.sh           removes build/, generated bindings, stray build outputs
@@ -44,7 +44,7 @@ legacy/                    Go web app (main.go, web/index.html), unchanged behav
 
 ```sh
 cargo test --workspace                 # or: mise run test
-scripts/build-macos.sh                 # or: mise run app  -> build/Bookshelf.app
+scripts/build-macos.sh                 # or: mise run app  -> build/PJ-books.app
 DEBUG=1 scripts/build-macos.sh         # debug Rust + Swift
 UNIVERSAL=1 scripts/build-macos.sh     # arm64 + x86_64 (rustup target add x86_64-apple-darwin)
 scripts/clean.sh                       # or: mise run clean
@@ -60,7 +60,7 @@ cargo fmt --all && cargo clippy --workspace --all-targets
    `.xcodeproj` or XcodeGen without asking.
 3. **Generated bindings are not committed.** `build-macos.sh` writes
    `apps/macos/Sources/BookManagerFFI/{book_manager_ffiFFI.h,module.modulemap}` and
-   `apps/macos/Sources/Bookshelf/Generated/book_manager_ffi.swift`. Rerun it after
+   `apps/macos/Sources/PJBooks/Generated/book_manager_ffi.swift`. Rerun it after
    changing `crates/ffi`. The modulemap gets a `link "book_manager_ffi"` line added.
 4. **Bindings are generated from the host-arch dylib** (`crate-type` includes
    `cdylib` for that reason). The app links the `staticlib`, `lipo`'d for universal
@@ -222,7 +222,7 @@ Render it and look; do not reason about layout. With the app built:
 
 ```sh
 defaults write dev.bookmanager.bookshelf libraryRoot /path/to/sandbox-copy
-open build/Bookshelf.app
+open build/PJ-books.app
 # find the window id with CGWindowListCopyWindowInfo, then:
 screencapture -x -o -l <window-id> /tmp/shot.png
 ```

@@ -2,13 +2,13 @@ import AppKit
 import SwiftUI
 
 @main
-struct BookshelfApp: App {
+struct PJBooksApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var store = LibraryStore()
 
     var body: some Scene {
         // A single window: the core allows one open library per process anyway.
-        Window("Bookshelf", id: "main") {
+        Window("PJ-books", id: "main") {
             ContentView()
                 .environmentObject(store)
                 .frame(minWidth: 900, minHeight: 560)

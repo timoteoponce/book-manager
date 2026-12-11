@@ -11,7 +11,7 @@ description = "Run Rust core tests"
 run = "cargo test --workspace"
 
 [tasks.app]
-description = "Build the macOS app into build/Bookshelf.app"
+description = "Build the macOS app into build/PJ-books.app"
 run = "scripts/build-macos.sh"
 
 [tasks.install]

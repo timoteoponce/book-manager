@@ -1,5 +1,5 @@
 # Build the macOS app on demand: Actions > "macOS app" > Run workflow.
-# The zipped Bookshelf.app is attached to the run as an artifact.
+# The zipped PJ-books.app is attached to the run as an artifact.
 name: macOS app
 
 on:
@@ -48,11 +48,11 @@ jobs:
 
       - name: Package
         run: |
-          lipo -info build/Bookshelf.app/Contents/MacOS/Bookshelf
-          ditto -c -k --keepParent build/Bookshelf.app build/Bookshelf-macos.zip
+          lipo -info build/PJ-books.app/Contents/MacOS/PJ-books
+          ditto -c -k --keepParent build/PJ-books.app build/PJ-books-macos.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Bookshelf-macos-${{ github.sha }}
-          path: build/Bookshelf-macos.zip
+          name: PJ-books-macos-${{ github.sha }}
+          path: build/PJ-books-macos.zip
           if-no-files-found: error

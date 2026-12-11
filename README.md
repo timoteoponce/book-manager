@@ -5,7 +5,7 @@ files where they are, keeps searchable metadata in SQLite, and opens books with 
 system reader. Your folders stay usable from Finder or any file manager; there is no
 opaque Calibre-style library.
 
-**Bookshelf** is the native macOS app. Its core is a Rust library shared by every
+**PJ-books** is the native macOS app. Its core is a Rust library shared by every
 front end, so other platforms can add their own native UI on the same core.
 
 ## Contributing
@@ -21,7 +21,7 @@ crates/core        book-manager-core: sync, catalogue, metadata, tags, trash, cl
 crates/ffi         UniFFI bindings over the core (Swift today; Kotlin/Python/C# possible)
 crates/cli         bm: a command-line tool and parity checks against the catalogue
 crates/uniffi-bindgen  the bindings generator, pinned in the workspace
-apps/macos         Bookshelf, the SwiftUI macOS app (SwiftPM)
+apps/macos         PJ-books, the SwiftUI macOS app (SwiftPM)
 scripts/           build-macos.sh, clean.sh
 legacy/            the original Go web app, kept until the native apps fully replace it
 ```
@@ -69,7 +69,7 @@ the app needs only the Xcode Command Line Tools, including universal (arm64 + x8
 builds.
 
 ```sh
-mise run app        # build/Bookshelf.app (ad-hoc signed)
+mise run app        # build/PJ-books.app (ad-hoc signed)
 mise run install    # build, then install into ~/Applications (INSTALL_DIR to override)
 mise run test       # Rust tests
 mise run cli        # build/cargo/release/bm
@@ -85,9 +85,9 @@ folders under `apps/macos/Sources`. `scripts/clean.sh` removes both.
 ### On GitHub
 
 Actions › **macOS app** › *Run workflow* tests the core, builds a universal app, and
-attaches `Bookshelf-macos.zip` to the run. The app is ad-hoc signed, not notarized:
+attaches `PJ-books-macos.zip` to the run. The app is ad-hoc signed, not notarized:
 on first launch use right-click › Open, or run
-`xattr -dr com.apple.quarantine Bookshelf.app`.
+`xattr -dr com.apple.quarantine PJ-books.app`.
 
 ## Command line
 

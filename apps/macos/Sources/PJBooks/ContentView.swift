@@ -146,7 +146,7 @@ struct WelcomeView: View {
             Image(systemName: "books.vertical")
                 .font(.system(size: 56))
                 .foregroundStyle(.secondary)
-            Text("Bookshelf").font(.largeTitle.bold())
+            Text("PJ-books").font(.largeTitle.bold())
             Text("Catalogue the books you already have, where they already are.")
                 .foregroundStyle(.secondary)
             if let error = store.openError {

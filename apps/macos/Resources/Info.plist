@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Bookshelf</string>
-    <key>CFBundleDisplayName</key><string>Bookshelf</string>
+    <key>CFBundleName</key><string>PJ-books</string>
+    <key>CFBundleDisplayName</key><string>PJ-books</string>
     <key>CFBundleIdentifier</key><string>dev.bookmanager.bookshelf</string>
-    <key>CFBundleExecutable</key><string>Bookshelf</string>
+    <key>CFBundleExecutable</key><string>PJ-books</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>
