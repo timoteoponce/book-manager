@@ -74,6 +74,10 @@ struct BookDetailView: View {
             }
             .disabled(!book.available)
 
+            if !detail.editions.isEmpty {
+                EditionsBox(detail: detail) { Task { await load() } }
+            }
+
             if !book.available {
                 Label("The file is missing. Sync after reconnecting the drive or moving it back.", systemImage: "exclamationmark.triangle")
                     .font(.callout)
@@ -299,5 +303,63 @@ struct FlowLayout: Layout {
             maxX = max(maxX, x - spacing)
         }
         return (CGSize(width: maxX, height: y + rowHeight), origins)
+    }
+}
+
+/// The other files of a book: open them, show them in Finder, or unlink them.
+struct EditionsBox: View {
+    @EnvironmentObject private var store: LibraryStore
+    let detail: BookDetail
+    let reload: () -> Void
+
+    /// The shown book is the primary: its editions can be unlinked one by one.
+    private var isPrimary: Bool { detail.book.editions > 0 }
+
+    var body: some View {
+        GroupBox(isPrimary ? "Other Editions and Formats" : "Linked To") {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(detail.editions, id: \.id) { edition in
+                    HStack(spacing: 6) {
+                        Chip(text: edition.format.uppercased(), color: .secondary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(edition.title).lineLimit(1)
+                            Text(ByteCountFormatter.string(fromByteCount: edition.size, countStyle: .file) + " · " + edition.folder)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .help(edition.path)
+                        Spacer()
+                        Button { store.openBook(edition.id) } label: { Image(systemName: "book") }
+                            .buttonStyle(.borderless)
+                            .help("Open this file")
+                            .disabled(!edition.available)
+                        Button { store.reveal([edition.id]) } label: { Image(systemName: "folder") }
+                            .buttonStyle(.borderless)
+                            .help("Show in Finder")
+                            .disabled(!edition.available)
+                        if isPrimary {
+                            Button { unlink(edition.id) } label: { Image(systemName: "xmark.circle") }
+                                .buttonStyle(.borderless)
+                                .help("Unlink: show this file as a separate book again")
+                        }
+                    }
+                }
+                if !isPrimary {
+                    Button("Show as a Separate Book") { unlink(detail.book.id) }
+                }
+                Text("Linked in the catalogue only; every file stays where it is.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(4)
+        }
+    }
+
+    private func unlink(_ id: Int64) {
+        store.perform({ try $0.unlinkEdition(id: id) }) { _ in
+            store.notice = .init(text: "Unlinked; the file is listed as its own book again", isError: false)
+            reload()
+        }
     }
 }

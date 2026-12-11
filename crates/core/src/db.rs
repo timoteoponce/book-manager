@@ -2,7 +2,10 @@
 //!
 //! The schema is the one the legacy Go build created, so an existing
 //! `.book-manager/catalog.sqlite` opens unchanged. `PRAGMA user_version` records
-//! the schema version from now on; bump [`SCHEMA_VERSION`] with every migration.
+//! the schema version from now on; bump [`SCHEMA_VERSION`] with every migration that
+//! older builds cannot safely ignore. New tables that only add information (such as
+//! `book_editions`) do not bump it: an older build simply shows linked editions as
+//! separate books again.
 
 use crate::error::{Error, Result};
 use rusqlite::{Connection, OptionalExtension};
@@ -72,6 +75,24 @@ CREATE TABLE IF NOT EXISTS metadata_candidates (
     FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS metadata_candidates_book_idx ON metadata_candidates(book_id);
+-- Files that are other editions or formats of one book. The primary is the book the
+-- catalogue shows; a row here hides `book_id` while its primary is available.
+CREATE TABLE IF NOT EXISTS book_editions (
+    book_id INTEGER PRIMARY KEY,
+    primary_id INTEGER NOT NULL,
+    linked_at TEXT NOT NULL,
+    FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE,
+    FOREIGN KEY(primary_id) REFERENCES books(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS book_editions_primary_idx ON book_editions(primary_id);
+-- Pairs the user said are different books, so duplicate review stops proposing them.
+CREATE TABLE IF NOT EXISTS not_duplicates (
+    book_a INTEGER NOT NULL,
+    book_b INTEGER NOT NULL,
+    PRIMARY KEY(book_a, book_b),
+    FOREIGN KEY(book_a) REFERENCES books(id) ON DELETE CASCADE,
+    FOREIGN KEY(book_b) REFERENCES books(id) ON DELETE CASCADE
+);
 ";
 
 /// Columns added by later Go builds; older catalogues may lack them.

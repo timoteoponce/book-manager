@@ -10,7 +10,11 @@ use rusqlite::{OptionalExtension, Row, params_from_iter};
 pub const UNSET: &str = "__none__";
 pub const STATUSES: &[&str] = &["unread", "reading", "finished", "paused"];
 
-const BOOK_COLUMNS: &str = "b.id, b.path, b.folder, b.filename, b.title, b.author, b.format, b.size, b.modified_at, b.status, b.tags, b.notes, b.last_synced_at, b.available, COALESCE(m.series, ''), COALESCE(m.series_index, '')";
+const BOOK_COLUMNS: &str = "b.id, b.path, b.folder, b.filename, b.title, b.author, b.format, b.size, b.modified_at, b.status, b.tags, b.notes, b.last_synced_at, b.available, COALESCE(m.series, ''), COALESCE(m.series_index, ''), (SELECT COUNT(*) FROM book_editions e JOIN books x ON x.id = e.book_id WHERE e.primary_id = b.id AND x.available = 1)";
+
+/// SQL condition (on alias `b`) true for books the catalogue lists: everything except
+/// linked editions whose primary is still available.
+pub(crate) const LISTED: &str = "NOT EXISTS (SELECT 1 FROM book_editions e JOIN books p ON p.id = e.primary_id WHERE e.book_id = b.id AND p.available = 1)";
 
 fn book_from_row(row: &Row) -> rusqlite::Result<Book> {
     Ok(Book {
@@ -30,6 +34,7 @@ fn book_from_row(row: &Row) -> rusqlite::Result<Book> {
         available: row.get::<_, i64>(13)? == 1,
         series: row.get(14)?,
         series_index: row.get(15)?,
+        editions: row.get(16)?,
     })
 }
 
@@ -39,7 +44,7 @@ impl Library {
         let mut sql = format!(
             "SELECT {BOOK_COLUMNS} FROM books b LEFT JOIN book_metadata m ON m.book_id = b.id"
         );
-        let mut conditions: Vec<&str> = Vec::new();
+        let mut conditions: Vec<&str> = vec![LISTED];
         let mut args: Vec<String> = Vec::new();
         let query = filter.query.trim();
         if !query.is_empty() {
@@ -58,10 +63,8 @@ impl Library {
             conditions.push("b.status = ?");
             args.push(status);
         }
-        if !conditions.is_empty() {
-            sql.push_str(" WHERE ");
-            sql.push_str(&conditions.join(" AND "));
-        }
+        sql.push_str(" WHERE ");
+        sql.push_str(&conditions.join(" AND "));
         sql.push_str(" ORDER BY b.title COLLATE NOCASE, b.author COLLATE NOCASE");
         let connection = self.connection()?;
         let mut statement = connection.prepare(&sql)?;
@@ -87,16 +90,43 @@ impl Library {
                 |row| {
                     Ok(BookDetail {
                         book: book_from_row(row)?,
-                        publisher: row.get(16)?,
-                        published_at: row.get(17)?,
-                        isbn: row.get(18)?,
-                        language: row.get(19)?,
-                        description: row.get(20)?,
+                        publisher: row.get(17)?,
+                        published_at: row.get(18)?,
+                        isbn: row.get(19)?,
+                        language: row.get(20)?,
+                        description: row.get(21)?,
+                        editions: Vec::new(),
                     })
                 },
             )
             .optional()?
             .ok_or_else(|| Error::NotFound("book not found".into()))
+            .and_then(|mut detail| {
+                detail.editions = self.other_editions(id)?;
+                Ok(detail)
+            })
+    }
+
+    /// Every other file linked with `id`, whichever side of the link it is on.
+    pub fn other_editions(&self, id: i64) -> Result<Vec<Book>> {
+        let connection = self.connection()?;
+        let primary: i64 = connection
+            .query_row(
+                "SELECT primary_id FROM book_editions WHERE book_id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(id);
+        let mut statement = connection.prepare(&format!(
+            "SELECT {BOOK_COLUMNS} FROM books b LEFT JOIN book_metadata m ON m.book_id = b.id
+             WHERE (b.id = ?1 OR b.id IN (SELECT book_id FROM book_editions WHERE primary_id = ?1)) AND b.id != ?2
+             ORDER BY b.id = ?1 DESC, b.format, b.title COLLATE NOCASE"
+        ))?;
+        let books = statement
+            .query_map([primary, id], book_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(books)
     }
 
     /// Save reading status, tags and notes. Catalogue only: none of these fields are

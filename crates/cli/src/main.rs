@@ -9,6 +9,8 @@
 //!   bm refresh <library>       Re-read and rewrite metadata of every book.
 //!   bm books <library> [query] List books as JSON.
 //!   bm tags <library>          Tag counts as JSON.
+//!   bm duplicates <library>    Groups of files that look like one book, as JSON.
+//!                              Reads only; merging is done from the app.
 //!
 //!   bm extract <library> <paths.txt>
 //!       Read-only. Prints, as JSON lines, what sync and metadata refresh would read
@@ -49,10 +51,13 @@ fn main() -> ExitCode {
         Some("tags") if args.len() >= 2 => run(&args[1], |library| {
             Ok(serde_json::to_value(library.tags()?).unwrap())
         }),
+        Some("duplicates") if args.len() >= 2 => run(&args[1], |library| {
+            Ok(serde_json::to_value(library.duplicate_groups()?).unwrap())
+        }),
         Some("extract") if args.len() >= 3 => extract(Path::new(&args[1]), Path::new(&args[2])),
         _ => {
             eprintln!(
-                "usage: bm sync|refresh|books|tags <library> | bm compare <library> <catalog.sqlite> [--hash N] | bm extract <library> <paths.txt>"
+                "usage: bm sync|refresh|books|tags|duplicates <library> | bm compare <library> <catalog.sqlite> [--hash N] | bm extract <library> <paths.txt>"
             );
             ExitCode::from(2)
         }

@@ -13,7 +13,7 @@ use crate::library::{APP_DATA_DIR, Library};
 use crate::metadata::{self, naming};
 use crate::model::{Event, ImportItem, ImportOutcome, ImportProposal};
 use crate::sync::SUPPORTED_EXTENSIONS;
-use crate::tags::{join_tags, parse_tags};
+use crate::tags::{PER_FILE_TAGS, join_tags, parse_tags};
 use rusqlite::{OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -22,9 +22,6 @@ use std::path::{Path, PathBuf};
 
 /// Where books with no known series or author go.
 pub const DEFAULT_IMPORT_FOLDER: &str = "Uncategorized";
-
-/// Tags that describe one file's state, not its content, so they are never inherited.
-const PER_FILE_TAGS: &[&str] = &["fix title", "needs review"];
 
 /// `Author - Title.ext`, or `Title.ext` without a usable author.
 pub fn import_filename(title: &str, author: &str, source_name: &str) -> String {

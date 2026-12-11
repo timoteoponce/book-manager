@@ -28,7 +28,7 @@ Cargo.toml                 workspace (edition 2024)
 rust-toolchain.toml        Rust 1.100 + macOS targets
 mise.toml                  tool pins; CARGO_TARGET_DIR=build/cargo; tasks
 crates/core                book-manager-core: the whole application logic
-crates/core/tests          integration tests (sync_and_catalog, metadata_files, destructive, import)
+crates/core/tests          integration tests (sync_and_catalog, metadata_files, destructive, import, duplicates)
 crates/ffi                 UniFFI layer: type conversion only, no logic
 crates/uniffi-bindgen      the bindgen binary, so the generator version matches the runtime
 crates/cli                 `bm` tool: sync/books/tags/refresh + compare/extract parity checks
@@ -209,6 +209,32 @@ created. Then it syncs (which consolidates title/author into the new copies only
 and applies the tags. Files opened with the app (Finder Open With, the Dock, `open
 -a`) go to the same review sheet; `CFBundleDocumentTypes` uses rank `Alternate` so
 PJ-books never becomes the default viewer.
+
+### Duplicates and editions
+
+`duplicate_groups` compares every listed, available book pairwise and unions
+matches. Two files match when identical, when they share an ISBN, or when their
+titles match by overlapping authors. Titles match when the whole titles are equal,
+when one is the main title (before `:`) of the other, or when one extends the other
+by whole words (at least 2 words or 10 characters). Two *different* subtitles under
+one main title do not match ("Dork Diaries: OMG!" vs "Dork Diaries: Holiday
+Heartbreak"). Numbers in title plus author must be equal after removing bracketed
+text and edition phrases, which keeps volumes and issues apart while letting a 1st
+and 2nd edition match. Placeholder titles (`Diapositiva 1`, `Untitled`, `.indd`) are
+ignored. The file name's `Author - Title` title is also tried, but only when it
+shares a real word with the embedded title (some files are named `Title - Author`).
+Without authors on both sides only an exact title counts. Check changes with
+`bm duplicates` on a clone: on the real library it finds 19 groups, all genuine.
+
+Links live in `book_editions` (book_id -> primary_id), decisions in
+`not_duplicates`. These are additive tables, so `SCHEMA_VERSION` stays 1 and older
+builds just list editions separately. `catalog::LISTED` hides an edition **only
+while its primary is available**, so trashing or losing the primary makes its
+editions reappear by themselves. Use `LISTED` in any new query that lists or counts
+books. `link_editions` is catalogue only; `keep_one` reads the others' tags, status
+and notes, trashes them via `delete_books` (all-or-nothing), then writes the merged
+values. Per-file tags (`tags::PER_FILE_TAGS`) are never carried over. Unlinking
+records the pair in `not_duplicates`.
 
 ### Online metadata
 

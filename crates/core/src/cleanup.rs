@@ -49,7 +49,7 @@ impl Library {
     pub fn cleanup_candidates(&self) -> Result<Vec<CleanupCandidate>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
-            "SELECT b.id, b.path, b.title, b.author, b.format, b.size, b.modified_at, b.fingerprint, COALESCE(m.isbn, '') FROM books b LEFT JOIN book_metadata m ON m.book_id = b.id WHERE b.available = 1 AND b.fingerprint != '' ORDER BY b.fingerprint, b.modified_at, b.path",
+            &format!("SELECT b.id, b.path, b.title, b.author, b.format, b.size, b.modified_at, b.fingerprint, COALESCE(m.isbn, '') FROM books b LEFT JOIN book_metadata m ON m.book_id = b.id WHERE b.available = 1 AND b.fingerprint != '' AND {} ORDER BY b.fingerprint, b.modified_at, b.path", crate::catalog::LISTED),
         )?;
         let records: Vec<Record> = statement
             .query_map([], |row| {

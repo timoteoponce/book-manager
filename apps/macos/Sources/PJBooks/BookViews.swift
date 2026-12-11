@@ -60,7 +60,7 @@ struct BookCard: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            if !book.tags.isEmpty || !book.status.isEmpty || !book.available {
+            if !book.tags.isEmpty || !book.status.isEmpty || !book.available || book.editions > 0 {
                 TagChips(book: book)
             }
         }
@@ -77,6 +77,10 @@ struct TagChips: View {
         HStack(spacing: 4) {
             if !book.available {
                 Chip(text: "Unavailable", color: .orange)
+            }
+            if book.editions > 0 {
+                Chip(text: "+\(book.editions) \(book.editions == 1 ? "edition" : "editions")", color: .purple)
+                    .help("Other files of this book are linked to it; see the inspector")
             }
             if !book.status.isEmpty {
                 Chip(text: Status.label(book.status), color: .blue)

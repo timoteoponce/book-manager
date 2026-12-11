@@ -11,6 +11,7 @@
 pub mod catalog;
 pub mod cleanup;
 pub mod covers;
+pub mod duplicates;
 pub mod error;
 pub mod fsutil;
 pub mod import;

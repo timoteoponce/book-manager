@@ -62,7 +62,7 @@ macro_rules! record {
 record!(Book from core::Book {
     id: i64, path: String, folder: String, filename: String, title: String, author: String, format: String,
     size: i64, modified_at: String, status: String, tags: String, notes: String, last_synced_at: String,
-    available: bool, series: String, series_index: String,
+    available: bool, series: String, series_index: String, editions: u32,
 });
 record!(SyncResult from core::SyncResult { indexed: u32, renamed: u32, unavailable: u32 });
 record!(TagCount from core::TagCount { name: String, count: u32 });
@@ -113,6 +113,8 @@ pub struct BookDetail {
     pub isbn: String,
     pub language: String,
     pub description: String,
+    /// The other files of this book (linked editions or formats).
+    pub editions: Vec<Book>,
 }
 
 impl From<core::BookDetail> for BookDetail {
@@ -124,6 +126,26 @@ impl From<core::BookDetail> for BookDetail {
             isbn: value.isbn,
             language: value.language,
             description: value.description,
+            editions: list(value.editions),
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DuplicateGroup {
+    pub reason: String,
+    pub confidence: String,
+    pub books: Vec<Book>,
+    pub suggested: i64,
+}
+
+impl From<core::DuplicateGroup> for DuplicateGroup {
+    fn from(value: core::DuplicateGroup) -> Self {
+        Self {
+            reason: value.reason,
+            confidence: value.confidence,
+            books: list(value.books),
+            suggested: value.suggested,
         }
     }
 }
@@ -426,6 +448,30 @@ impl BookLibrary {
     pub fn import_books(&self, items: Vec<ImportItem>) -> Result<ImportOutcome> {
         let items: Vec<core::ImportItem> = items.into_iter().map(Into::into).collect();
         Ok(self.inner.import_books(&items)?.into())
+    }
+
+    /// Groups of files that look like one book. Reads only.
+    pub fn duplicate_groups(&self) -> Result<Vec<DuplicateGroup>> {
+        Ok(list(self.inner.duplicate_groups()?))
+    }
+
+    /// Show `others` as editions of `primary`. Catalogue only; every file is kept.
+    pub fn link_editions(&self, primary: i64, others: Vec<i64>) -> Result<()> {
+        Ok(self.inner.link_editions(primary, &others)?)
+    }
+
+    pub fn unlink_edition(&self, id: i64) -> Result<()> {
+        Ok(self.inner.unlink_edition(id)?)
+    }
+
+    /// Keep `keep`; move `others` to the recoverable trash after merging their tags,
+    /// status and notes into `keep`.
+    pub fn keep_one(&self, keep: i64, others: Vec<i64>) -> Result<CleanupOutcome> {
+        Ok(self.inner.keep_one(keep, &others)?.into())
+    }
+
+    pub fn not_duplicates(&self, ids: Vec<i64>) -> Result<()> {
+        Ok(self.inner.not_duplicates(&ids)?)
     }
 
     pub fn cover(&self, id: i64) -> Result<Option<Cover>> {

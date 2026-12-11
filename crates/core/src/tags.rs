@@ -10,6 +10,10 @@ use crate::model::{Event, TagCount};
 use rusqlite::OptionalExtension;
 use std::collections::HashMap;
 
+/// Tags about one file's state rather than its content: never inherited by new
+/// books, nor carried over when files are merged.
+pub const PER_FILE_TAGS: &[&str] = &["fix title", "needs review"];
+
 /// Tag filter value selecting books without any tag.
 pub const UNTAGGED: &str = "__none__";
 
@@ -40,8 +44,10 @@ impl Library {
     /// spelling (ties: the alphabetically first). Sorted case-insensitively.
     pub fn tags(&self) -> Result<Vec<TagCount>> {
         let connection = self.connection()?;
-        let mut statement =
-            connection.prepare("SELECT tags FROM books WHERE tags != '' ORDER BY id")?;
+        let mut statement = connection.prepare(&format!(
+            "SELECT b.tags FROM books b WHERE b.tags != '' AND {} ORDER BY b.id",
+            crate::catalog::LISTED
+        ))?;
         let mut counts: HashMap<String, u32> = HashMap::new();
         let mut spellings: HashMap<String, HashMap<String, u32>> = HashMap::new();
         for stored in statement.query_map([], |row| row.get::<_, String>(0))? {

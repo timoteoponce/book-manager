@@ -56,6 +56,11 @@ legacy/            the original Go web app, kept until the native apps fully rep
   Finder's Open With) shows a review first. Each book is placed next to its series or
   author, named `Author - Title.ext`, and given the tags those books share. Files are
   copied, never moved, and nothing is ever overwritten.
+- **Find Duplicates and Editions** (More menu) groups files that look like one book:
+  identical files, the same ISBN, other formats (PDF and EPUB) or other editions.
+  Volumes and issues are never grouped. Per group, link the files as editions (one
+  book in the list, every file kept, catalogue only), keep one and move the rest to
+  the Trash, or mark them as different books. Tags, status and notes are combined.
 - Organization needs a preview, refuses collisions, and can be undone.
 - Online lookups run only when you ask, and matches are applied only after review.
 - Every file rewrite goes through a temporary file and an atomic rename. PDFs are
@@ -102,6 +107,7 @@ on first launch use right-click › Open, or run
 bm sync ~/book-library            # scan (same effect as the app's Sync)
 bm books ~/book-library "query"   # JSON list
 bm tags ~/book-library
+bm duplicates ~/book-library      # read-only: groups the duplicate review would show
 bm refresh ~/book-library         # re-read and rewrite metadata of every book
 bm compare ~/book-library catalog.sqlite --hash 50   # read-only parity check
 ```

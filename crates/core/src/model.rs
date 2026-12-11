@@ -22,6 +22,8 @@ pub struct Book {
     pub available: bool,
     pub series: String,
     pub series_index: String,
+    /// Other editions or formats linked to this book (they are hidden from lists).
+    pub editions: u32,
 }
 
 /// A book with the extended metadata stored in `book_metadata`.
@@ -34,6 +36,9 @@ pub struct BookDetail {
     pub isbn: String,
     pub language: String,
     pub description: String,
+    /// The other files of this book: its linked editions, or (for a linked edition)
+    /// the primary and its siblings.
+    pub editions: Vec<Book>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -259,4 +264,18 @@ pub struct ImportOutcome {
     pub added: Vec<i64>,
     /// Sources skipped because an identical book is already on the shelf.
     pub skipped: Vec<String>,
+}
+
+/// Files that look like the same book: identical, same ISBN, other formats or editions.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateGroup {
+    /// Why these files were grouped, for display.
+    pub reason: String,
+    /// `high` (identical files or same ISBN) or `medium` (title and author).
+    pub confidence: String,
+    pub books: Vec<Book>,
+    /// The book to keep, or to show when linked: newest edition, then the one with
+    /// your tags, status or notes, then EPUB over PDF, then the larger file.
+    pub suggested: i64,
 }

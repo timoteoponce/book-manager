@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ActiveSheet: String, Identifiable {
-    case bulkTag, trash, cleanup, organize, online
+    case bulkTag, trash, cleanup, organize, online, duplicates
     var id: String { rawValue }
 }
 
@@ -52,6 +52,7 @@ struct ContentView: View {
                 case .cleanup: CleanupSheet()
                 case .organize: OrganizeSheet()
                 case .online: OnlineReviewSheet()
+                case .duplicates: DuplicatesSheet()
                 }
             }
             .sheet(isPresented: Binding(get: { store.pendingImport != nil }, set: { if !$0 { store.pendingImport = nil } })) {
@@ -121,6 +122,7 @@ struct ContentView: View {
                     .disabled(store.runningJob != nil)
                 Button("Review Online Matches…") { sheet = .online }
                 Divider()
+                Button("Find Duplicates and Editions…") { sheet = .duplicates }
                 Button("Organize Files…") { sheet = .organize }
                 Button("Cleanup Candidates…") { sheet = .cleanup }
                 Button("Trash…") { sheet = .trash }
