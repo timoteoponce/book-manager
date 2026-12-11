@@ -52,6 +52,10 @@ legacy/            the original Go web app, kept until the native apps fully rep
 - `.book-manager/` (catalogue, covers, trash) is never indexed.
 - Deleting moves files to the trash. Restoring checks every target first and either
   restores the whole run or nothing.
+- Adding books (toolbar **+**, ⌘N, dropping files on the window or the Dock icon, or
+  Finder's Open With) shows a review first. Each book is placed next to its series or
+  author, named `Author - Title.ext`, and given the tags those books share. Files are
+  copied, never moved, and nothing is ever overwritten.
 - Organization needs a preview, refuses collisions, and can be undone.
 - Online lookups run only when you ask, and matches are applied only after review.
 - Every file rewrite goes through a temporary file and an atomic rename. PDFs are
@@ -78,6 +82,9 @@ mise run clean      # remove every build product (build/, generated bindings)
 
 Without mise: `scripts/build-macos.sh` (`DEBUG=1` for a debug build, `UNIVERSAL=1`
 for arm64 + x86_64) and `cargo test --workspace`.
+
+The app icon is drawn by `scripts/make-icon.swift`, which writes
+`apps/macos/Resources/AppIcon.icns` (committed). Rerun it after changing the drawing.
 
 Every build product goes under `build/`, and the generated bindings go into git-ignored
 folders under `apps/macos/Sources`. `scripts/clean.sh` removes both.

@@ -74,6 +74,31 @@ record!(RefreshOutcome from core::RefreshOutcome { refreshed: u32, failed: u32 }
 record!(FetchOutcome from core::FetchOutcome { books: u32, candidates: u32, failed: u32 });
 record!(ApplyOutcome from core::ApplyOutcome { applied: u32, not_written: Vec<String> });
 record!(Cover from core::Cover { bytes: Vec<u8>, media_type: String });
+record!(ImportProposal from core::ImportProposal {
+    source: String, title: String, author: String, format: String, series: String, folder: String,
+    filename: String, tags: String, reason: String, duplicate_of: Option<i64>, duplicate_title: String,
+    problem: String,
+});
+record!(ImportOutcome from core::ImportOutcome { imported: u32, added: Vec<i64>, skipped: Vec<String> });
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ImportItem {
+    pub source: String,
+    pub folder: String,
+    pub filename: String,
+    pub tags: String,
+}
+
+impl From<ImportItem> for core::ImportItem {
+    fn from(value: ImportItem) -> Self {
+        Self {
+            source: value.source,
+            folder: value.folder,
+            filename: value.filename,
+            tags: value.tags,
+        }
+    }
+}
 record!(OnlineCandidate from core::OnlineCandidate {
     id: i64, book_id: i64, book_title: String, provider: String, external_id: String, title: String, author: String,
     publisher: String, published_at: String, isbn: String, language: String, description: String, series: String,
@@ -384,6 +409,23 @@ impl BookLibrary {
 
     pub fn undo_organization(&self) -> Result<OrganizeOutcome> {
         Ok(self.inner.undo_organization()?.into())
+    }
+
+    /// Existing book folders, for a destination picker.
+    pub fn folders(&self) -> Result<Vec<String>> {
+        Ok(self.inner.folders()?)
+    }
+
+    /// Where each file would go, with suggested name and tags. Reads the files only.
+    pub fn import_preview(&self, sources: Vec<String>) -> Result<Vec<ImportProposal>> {
+        let sources: Vec<std::path::PathBuf> = sources.into_iter().map(Into::into).collect();
+        Ok(list(self.inner.import_preview(&sources)?))
+    }
+
+    /// Copy the files into the bookshelf (originals are kept), then sync and tag them.
+    pub fn import_books(&self, items: Vec<ImportItem>) -> Result<ImportOutcome> {
+        let items: Vec<core::ImportItem> = items.into_iter().map(Into::into).collect();
+        Ok(self.inner.import_books(&items)?.into())
     }
 
     pub fn cover(&self, id: i64) -> Result<Option<Cover>> {

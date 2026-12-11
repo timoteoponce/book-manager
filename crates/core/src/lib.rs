@@ -13,6 +13,7 @@ pub mod cleanup;
 pub mod covers;
 pub mod error;
 pub mod fsutil;
+pub mod import;
 pub mod library;
 pub mod metadata;
 pub mod model;

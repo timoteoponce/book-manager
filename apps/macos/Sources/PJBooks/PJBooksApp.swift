@@ -11,11 +11,22 @@ struct PJBooksApp: App {
         Window("PJ-books", id: "main") {
             ContentView()
                 .environmentObject(store)
+                .onAppear {
+                    // Files opened with the app (Finder Open With, the Dock, `open -a`)
+                    // go to the Add Books review; nothing is copied without it.
+                    delegate.onOpen = { [weak store] urls in
+                        guard let store, store.library != nil, store.runningJob == nil else { return }
+                        store.pendingImport = urls
+                    }
+                }
                 .frame(minWidth: 900, minHeight: 560)
         }
         .defaultSize(width: 1320, height: 860)
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button("Add Books…") { chooseBooksToAdd(store) }
+                    .keyboardShortcut("n")
+                    .disabled(store.library == nil || store.runningJob != nil)
                 Button("Open Bookshelf…") { chooseFolder(store) }
                     .keyboardShortcut("o")
             }
@@ -38,6 +49,20 @@ struct PJBooksApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Files opened before the window exists wait here.
+    private var waiting: [URL] = []
+    var onOpen: (([URL]) -> Void)? {
+        didSet {
+            if let onOpen, !waiting.isEmpty { onOpen(waiting); waiting = [] }
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let books = urls.filter { $0.isFileURL && bookExtensions.contains($0.pathExtension.lowercased()) }
+        guard !books.isEmpty else { return }
+        if let onOpen { onOpen(books) } else { waiting += books }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Launched as a bare executable (swift run) there is no bundle to make us a
         // regular app; do it explicitly so the window comes to the front with a menu bar.

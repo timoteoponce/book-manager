@@ -63,6 +63,8 @@ final class LibraryStore: ObservableObject {
     @Published var selection: Set<Int64> = []
     @Published private(set) var job: JobProgress?
     @Published private(set) var runningJob: Job?
+    /// Files waiting for the Add Books review sheet.
+    @Published var pendingImport: [URL]?
     /// A short message for the status bar; errors stay until dismissed.
     @Published var notice: Notice?
 
@@ -185,12 +187,22 @@ final class LibraryStore: ObservableObject {
 
     /// Run a library call off the main thread, reporting failures in the status bar.
     func perform<T>(_ work: @escaping @Sendable (BookLibrary) throws -> T, then done: @escaping (T) -> Void = { _ in }) {
+        perform(work, failed: { _ in }, then: done)
+    }
+
+    /// Like `perform`, and also tells the caller about a failure (for errors shown in a sheet).
+    func perform<T>(
+        _ work: @escaping @Sendable (BookLibrary) throws -> T,
+        failed: @escaping (Error) -> Void,
+        then done: @escaping (T) -> Void
+    ) {
         guard let library else { return }
         Task {
             do {
                 done(try await offMain { try work(library) })
             } catch {
                 report(error)
+                failed(error)
             }
             // Belt and braces: never show a job the core is no longer running.
             if runningJob != nil, library.currentJob() == nil { runningJob = nil; job = nil }

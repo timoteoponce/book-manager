@@ -54,6 +54,15 @@ struct ContentView: View {
                 case .online: OnlineReviewSheet()
                 }
             }
+            .sheet(isPresented: Binding(get: { store.pendingImport != nil }, set: { if !$0 { store.pendingImport = nil } })) {
+                AddBooksSheet(urls: store.pendingImport ?? [])
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                let books = urls.filter { $0.isFileURL && bookExtensions.contains($0.pathExtension.lowercased()) }
+                guard !books.isEmpty, store.runningJob == nil else { return false }
+                store.pendingImport = books
+                return true
+            }
             .confirmationDialog(deleteTitle, isPresented: $confirmDelete) {
                 Button("Move to Trash", role: .destructive) { store.delete(store.selection) }
             } message: {
@@ -83,6 +92,11 @@ struct ContentView: View {
                 Label("Sync", systemImage: "arrow.triangle.2.circlepath")
             }
             .help("Scan the bookshelf for new, changed and removed files")
+            .disabled(store.runningJob != nil)
+            Button { chooseBooksToAdd(store) } label: {
+                Label("Add Books", systemImage: "plus")
+            }
+            .help("Copy books into the bookshelf, placed next to their series or author (or drop files on the window)")
             .disabled(store.runningJob != nil)
         }
         ToolbarItemGroup {

@@ -216,3 +216,47 @@ pub struct Cover {
     pub bytes: Vec<u8>,
     pub media_type: String,
 }
+
+/// Where a file from outside the bookshelf would go. Nothing is copied yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportProposal {
+    /// Absolute path of the file to add.
+    pub source: String,
+    pub title: String,
+    pub author: String,
+    pub format: String,
+    pub series: String,
+    /// Suggested folder relative to the bookshelf root (`.` is the root itself).
+    pub folder: String,
+    /// Suggested file name, `Author - Title.ext`, made unique within the folder.
+    pub filename: String,
+    /// Suggested tags, borrowed from the books it is placed next to.
+    pub tags: String,
+    /// Why this folder was suggested.
+    pub reason: String,
+    /// A book on the shelf with identical contents; such files are skipped.
+    pub duplicate_of: Option<i64>,
+    pub duplicate_title: String,
+    /// Set when the file cannot be added at all.
+    pub problem: String,
+}
+
+/// One file to add, as confirmed (and possibly edited) by the user.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportItem {
+    pub source: String,
+    pub folder: String,
+    pub filename: String,
+    pub tags: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportOutcome {
+    pub imported: u32,
+    /// Ids of the new books.
+    pub added: Vec<i64>,
+    /// Sources skipped because an identical book is already on the shelf.
+    pub skipped: Vec<String>,
+}

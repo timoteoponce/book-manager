@@ -28,7 +28,7 @@ Cargo.toml                 workspace (edition 2024)
 rust-toolchain.toml        Rust 1.100 + macOS targets
 mise.toml                  tool pins; CARGO_TARGET_DIR=build/cargo; tasks
 crates/core                book-manager-core: the whole application logic
-crates/core/tests          integration tests (sync_and_catalog, metadata_files, destructive)
+crates/core/tests          integration tests (sync_and_catalog, metadata_files, destructive, import)
 crates/ffi                 UniFFI layer: type conversion only, no logic
 crates/uniffi-bindgen      the bindgen binary, so the generator version matches the runtime
 crates/cli                 `bm` tool: sync/books/tags/refresh + compare/extract parity checks
@@ -36,6 +36,7 @@ apps/macos                 SwiftPM package for PJ-books.app
 scripts/build-macos.sh     Rust staticlib -> bindings -> swift build -> .app bundle
 scripts/install-macos.sh   builds, then installs into ~/Applications (mise run install)
 scripts/clean.sh           removes build/, generated bindings, stray build outputs
+scripts/make-icon.swift    draws the app icon into apps/macos/Resources/AppIcon.icns
 .github/workflows/macos.yml  workflow_dispatch build, uploads the zipped app
 legacy/                    Go web app (main.go, web/index.html), unchanged behaviour
 ```
@@ -188,6 +189,26 @@ visible in the Trash UI, and never remove the newest run.
 `organization_preview` proposes `Author/Title/Title.ext`. Apply refuses any
 collision, moves, re-syncs, and records the run for undo; on failure it rolls back.
 Undo reverts only the most recent run that has not been undone.
+
+### Adding books
+
+`import_preview(paths)` reads each outside file and proposes a folder, a file name
+and tags; it writes nothing. Placement tries series first (embedded series, then the
+filename heuristic, matched against `book_metadata.series` and folder leaf names such
+as `Manga & Comics/Naruto`), then the author, then `Uncategorized`. Tags are those
+shared by more than half of the books in the chosen folder; per-file tags (`fix
+title`, `needs review`) are never inherited. A file already named `Author - Title`
+keeps that name, because embedded metadata is often a converter's (EPUBs from KCC
+say author "KCC"). Identical contents (same fingerprint) are flagged and skipped.
+
+`import_books(items)` takes the job lock, validates **every** item before copying
+any (supported extension kept, folder inside the root and not `.book-manager`,
+target free), **copies** (originals are never touched) through a temp file and a
+no-clobber rename, and on a failed copy removes its copies and the folders it
+created. Then it syncs (which consolidates title/author into the new copies only)
+and applies the tags. Files opened with the app (Finder Open With, the Dock, `open
+-a`) go to the same review sheet; `CFBundleDocumentTypes` uses rank `Alternate` so
+PJ-books never becomes the default viewer.
 
 ### Online metadata
 
